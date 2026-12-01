@@ -32,6 +32,8 @@ Do **not** open a public issue. Follow the private reporting process in [SECURIT
 | `1.0.x` | Current GA release line; actively maintained with bug fixes and security patches. |
 | Older previews (`< 1.0.0`) | Unsupported. Please upgrade to 1.0.0 or later. |
 
+> **Note:** This policy formally takes effect with the v1.0.0 GA release. Until then, the current preview release is the supported version.
+
 ## Expectations
 
 AutoMapSharp is maintained on a best-effort basis by the project maintainers and community contributors. There is no guaranteed response time, but we review issues as quickly as we can. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
