@@ -5,7 +5,7 @@
 | Version | Supported | Notes |
 | :--- | :---: | :--- |
 | `1.0.x` | :white_check_mark: | Current GA release line; receives security patches. |
-| `< 1.0.0` (Previews) | :x: | Unsupported. Pre-release users must upgrade to 1.0.0 or later. |
+| `< 1.0.0` (Previews) | :x: | Unsupported after v1.0.0 GA. Pre-release users should upgrade to 1.0.0 once released. |
 
 > **Note:** This policy formally takes effect with the v1.0.0 GA release. Until then, please report security issues against the latest available build.
 
