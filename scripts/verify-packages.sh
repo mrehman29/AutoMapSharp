@@ -386,6 +386,9 @@ echo "================================================================="
 
 CONSUMER_CSPROJ="${ROOT_DIR}/tests/AutoMapSharp.IntegrationTests.NugetConsumer/AutoMapSharp.IntegrationTests.NugetConsumer.csproj"
 
+dotnet restore "${CONSUMER_CSPROJ}"
+dotnet build "${CONSUMER_CSPROJ}" -m:1 --no-restore
+
 for tfm in "net8.0" "net9.0"; do
   echo "Running PackageVerificationTests on ${tfm} in Generated Mode..."
   dotnet test "${CONSUMER_CSPROJ}" -f "${tfm}" \
