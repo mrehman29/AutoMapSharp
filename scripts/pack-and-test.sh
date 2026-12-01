@@ -23,8 +23,10 @@ dotnet pack "${ROOT_DIR}/src/AutoMapSharp.Collections/AutoMapSharp.Collections.c
 dotnet pack "${ROOT_DIR}/src/AutoMapSharp.Cli/AutoMapSharp.Cli.csproj" -c Release -o "${ROOT_DIR}/artifacts/packages" -m:1 --no-restore --no-build
 
 echo "=== 3. Clearing Local Cache for AutoMapSharp ==="
-rm -rf ~/.nuget/packages/automapsharp* || true
-rm -rf /tmp/nuget_packages/automapsharp* || true
+if [ -z "${NUGET_PACKAGES:-}" ]; then
+  rm -rf ~/.nuget/packages/automapsharp* || true
+  rm -rf /tmp/nuget_packages/automapsharp* || true
+fi
 
 echo "=== 4. Restoring NugetConsumer with Local Packages ==="
 dotnet restore "${ROOT_DIR}/tests/AutoMapSharp.IntegrationTests.NugetConsumer/AutoMapSharp.IntegrationTests.NugetConsumer.csproj"
