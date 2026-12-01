@@ -9,6 +9,9 @@ The first stable release of AutoMapSharp. This section is finalized when the rel
 - **Stable versioning.** Promoted from preview to 1.0.0. From this release on, AutoMapSharp follows Semantic Versioning 2.0.
 - **Public API frozen.** The public API is kept backwards compatible, both binary and source, for every 1.x release.
 - **Packages.** The mapping engine, `AutoMapSharp.Extensions.DependencyInjection`, `AutoMapSharp.Collections`, `AutoMapSharp.MigrationAnalyzer` and the `dotnet-automapsharp-migrate` tool all ship as 1.0.0.
+- **Public API baseline.** The public API of `AutoMapSharp`, `AutoMapSharp.Collections` and `AutoMapSharp.Extensions.DependencyInjection` is recorded in `PublicAPI.Shipped.txt` and checked on every build by `Microsoft.CodeAnalysis.PublicApiAnalyzers`, so an accidental breaking change fails the build.
+- **Diagnostics frozen.** AMS001 to AMS003 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
+- **XML documentation.** Every public type and member is documented, and a missing comment now fails the build.
 
 ## 1.0.0-preview.1
 
