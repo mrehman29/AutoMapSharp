@@ -44,7 +44,7 @@ public class RuntimeMatrixViewModel
     public string ClrVersion { get; set; } = "";
     public string OsDescription { get; set; } = "";
     public string ProcessArchitecture { get; set; } = "";
-    public string AutoMapSharpVersion { get; set; } = "1.0.0-preview.1";
+    public string AutoMapSharpVersion { get; set; } = "1.0.0";
     public string LicenseType { get; set; } = "MIT License (100% Permissive Open Source)";
     public List<TfmSupportItem> SupportedFrameworks { get; set; } = new();
 }
