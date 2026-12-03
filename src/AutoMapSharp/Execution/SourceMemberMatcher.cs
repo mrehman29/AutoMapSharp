@@ -116,6 +116,35 @@ internal static class SourceMemberMatcher
 
     public static SourceAccess? Find(Type sourceType, string destinationMemberName, TypeMappingDescriptor? map)
     {
+        var direct = FindOnType(sourceType, destinationMemberName, map);
+        if (direct != null || map == null || map.IncludedMemberChains.Count == 0)
+        {
+            return direct;
+        }
+
+        // IncludeMembers: try each included child in order, reading through the child member chain.
+        foreach (var chain in map.IncludedMemberChains)
+        {
+            if (!chain.All(step => Allowed(step, map)))
+            {
+                continue;
+            }
+
+            var childAccess = FindOnType(MemberType(chain[chain.Count - 1]), destinationMemberName, map);
+            if (childAccess != null)
+            {
+                var combined = new List<MemberInfo>(chain.Count + childAccess.Steps.Count);
+                combined.AddRange(chain);
+                combined.AddRange(childAccess.Steps);
+                return new SourceAccess(combined, childAccess.Type);
+            }
+        }
+
+        return null;
+    }
+
+    private static SourceAccess? FindOnType(Type sourceType, string destinationMemberName, TypeMappingDescriptor? map)
+    {
         var members = GetSourceMembers(sourceType, map);
         var replacements = (IReadOnlyList<(string, string)>?)map?.MemberNameReplacements ?? Array.Empty<(string, string)>();
 
