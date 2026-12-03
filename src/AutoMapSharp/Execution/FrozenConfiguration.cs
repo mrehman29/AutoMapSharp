@@ -23,6 +23,8 @@ internal sealed class FrozenConfiguration
     private readonly ConcurrentDictionary<(Type Source, Type Destination), TypeMappingDescriptor?> _closedGenerics = new();
     private readonly List<TypeMappingDescriptor> _ordered = new();
     private readonly object _closeLock = new();
+    private readonly List<Action<TypeMappingDescriptor, IMappingDefinition>> _globalForAllMaps = new();
+    private readonly List<(Func<PropertyRule, bool> Condition, Action<PropertyRule, IMemberOptions> Configuration)> _globalForAllPropertyMaps = new();
 
     public FrozenConfiguration(IEnumerable<MappingModule>? modules)
     {
@@ -31,6 +33,12 @@ internal sealed class FrozenConfiguration
         foreach (var module in modules ?? Enumerable.Empty<MappingModule>())
         {
             if (module == null) continue;
+
+            if (module is InlineMappingModule inline)
+            {
+                _globalForAllMaps.AddRange(inline.GlobalForAllMaps);
+                _globalForAllPropertyMaps.AddRange(inline.GlobalForAllPropertyMaps);
+            }
 
             foreach (var descriptor in module.TypeMaps)
             {
@@ -83,6 +91,12 @@ internal sealed class FrozenConfiguration
         {
             _ordered.Add(GetEffective((descriptor.SourceType, descriptor.DestinationType), new HashSet<(Type, Type)>()));
         }
+
+        // Hooks run after every IncludeBase merge is done, so a base map's hook effects are not inherited and then applied again.
+        foreach (var effective in _ordered)
+        {
+            ApplyHooks(effective);
+        }
     }
 
     /// <summary>
@@ -133,7 +147,9 @@ internal sealed class FrozenConfiguration
 
         lock (_closeLock)
         {
-            return BuildEffective(closed, new HashSet<(Type, Type)>());
+            var effective = BuildEffective(closed, new HashSet<(Type, Type)>());
+            ApplyHooks(effective);
+            return effective;
         }
     }
 
@@ -225,7 +241,7 @@ internal sealed class FrozenConfiguration
             }
 
             var baseMap = GetEffective(baseKey, visiting);
-            foreach (var rule in baseMap.Rules) effective.Rules[rule.Key] = rule.Value;
+            foreach (var rule in baseMap.Rules) effective.Rules[rule.Key] = rule.Value.Clone();
             foreach (var rule in baseMap.CtorRules) effective.CtorRules[rule.Key] = rule.Value;
             effective.Paths.AddRange(baseMap.Paths.Where(p => !p.IsImplicit));
             effective.BeforeActions.AddRange(baseMap.BeforeActions);
@@ -234,7 +250,7 @@ internal sealed class FrozenConfiguration
             effective.PreserveReferences |= baseMap.PreserveReferences;
         }
 
-        foreach (var rule in own.Rules) effective.Rules[rule.Key] = rule.Value;
+        foreach (var rule in own.Rules) effective.Rules[rule.Key] = rule.Value.Clone();
         foreach (var rule in own.CtorRules) effective.CtorRules[rule.Key] = rule.Value;
 
         foreach (var path in own.Paths)
@@ -290,6 +306,50 @@ internal sealed class FrozenConfiguration
         }
 
         return effective;
+    }
+
+    /// <summary>
+    /// Runs module-scoped and then global <c>ForAllMaps</c> and <c>ForAllPropertyMaps</c> hooks on an effective map
+    /// before it is published.
+    /// </summary>
+    private void ApplyHooks(TypeMappingDescriptor effective)
+    {
+        var module = effective.Module;
+        var moduleMaps = module?.ModuleForAllMaps;
+        if (module != null && ((moduleMaps?.Count ?? 0) > 0 || _globalForAllMaps.Count > 0))
+        {
+            var definition = new NonGenericMappingDefinition(effective, module, isFrozen: true);
+            if (moduleMaps != null)
+            {
+                foreach (var hook in moduleMaps) hook(effective, definition);
+            }
+
+            foreach (var hook in _globalForAllMaps) hook(effective, definition);
+        }
+
+        var moduleProperties = module?.ModuleForAllPropertyMaps;
+        if ((moduleProperties?.Count ?? 0) == 0 && _globalForAllPropertyMaps.Count == 0)
+        {
+            return;
+        }
+
+        var hooks = new List<(Func<PropertyRule, bool> Condition, Action<PropertyRule, IMemberOptions> Configuration)>();
+        if (moduleProperties != null) hooks.AddRange(moduleProperties);
+        hooks.AddRange(_globalForAllPropertyMaps);
+
+        // Top-level destination properties and fields only: ForPath and ForCtorParam rules are shared between maps.
+        foreach (var member in SourceMemberMatcher.GetDestinationMembers(effective.DestinationType, effective))
+        {
+            effective.Rules.TryGetValue(member.Name, out var rule);
+            rule ??= new PropertyRule(member);
+
+            foreach (var (condition, configure) in hooks)
+            {
+                if (!condition(rule)) continue;
+                effective.Rules[member.Name] = rule;
+                configure(rule, new MemberOptions(rule));
+            }
+        }
     }
 
     private static void AddDistinct(List<string> target, IEnumerable<string> values)

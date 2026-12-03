@@ -21,7 +21,7 @@ Status values:
 | Configuration | `ShouldMapProperty`, `ShouldMapField`, `ShouldMapMethod` | Same names on `MappingModule` | Supported | [Property matching](features/property-matching-conventions.md) |
 | Configuration | Public field mapping | Public fields on both sides | Supported | [Property matching](features/property-matching-conventions.md) |
 | Configuration | `IncludeMembers` | None | Planned | Not built yet. Tracked in [#13](https://github.com/mrehman29/AutoMapSharp/issues/13). |
-| Configuration | `ForAllMaps`, `ForAllPropertyMaps` | None | Planned | Not built yet. Tracked in [#14](https://github.com/mrehman29/AutoMapSharp/issues/14). |
+| Configuration | `ForAllMaps`, `ForAllPropertyMaps` | `ForAllMaps`, `ForAllPropertyMaps` | Supported | Global and module-scoped hooks. [Global hooks](features/global-hooks.md) |
 | Configuration | Attribute maps: `[AutoMap]`, `[Ignore]`, `[SourceMember]` | `[MapFrom]`, `[SkipMap]`, `[SourceMember]` | Supported | [Attribute configuration](features/attribute-mapping.md) |
 | Configuration | `IncludeSourceExtensionMethods` | `IncludeSourceExtensionMethods` | Supported | [Source extension methods](features/source-extension-methods.md) |
 | Conventions | Source and destination naming conventions | `SourceNamingConvention`, `DestinationNamingConvention` | Supported | PascalCase, camelCase, snake_case. [Naming conventions](features/naming-conventions.md) |
