@@ -398,4 +398,173 @@ public class ExecutionEngineTests
         Assert.IsType<CircleDto>(viaGeneric);
         Assert.IsType<CircleDto>(viaTypes);
     }
+
+    // SetMappingOrder ---------------------------------------------------------
+
+    public class Invoice { public decimal Amount { get; set; } public int Quantity { get; set; } public decimal Discount { get; set; } }
+
+    public class InvoiceDto
+    {
+        // Declared before the members they depend on, so declaration order alone would read unmapped values.
+        public string? Summary { get; set; }
+        public decimal Discount { get; set; }
+        public decimal Total { get; set; }
+    }
+
+    public class InvoiceSummaryResolver : IPropertyResolver<Invoice, InvoiceDto, string?>
+    {
+        public string? Resolve(Invoice source, InvoiceDto destination, ResolutionContext context) => $"Total: {destination.Total}";
+    }
+
+    public class MappingOrderResolverModule : MappingModule
+    {
+        public MappingOrderResolverModule()
+        {
+            DefineMap<Invoice, InvoiceDto>()
+                .ForProperty(d => d.Total, o => o.MapSource(s => s.Amount * s.Quantity).SetMappingOrder(1))
+                .ForProperty(d => d.Summary, o => o.MapWith<InvoiceSummaryResolver>().SetMappingOrder(2))
+                .ForProperty(d => d.Discount, o => o.Skip());
+        }
+    }
+
+    public class MappingOrderConditionModule : MappingModule
+    {
+        public MappingOrderConditionModule()
+        {
+            DefineMap<Invoice, InvoiceDto>()
+                .ForProperty(d => d.Total, o => o.MapSource(s => s.Amount * s.Quantity).SetMappingOrder(-1))
+                .ForProperty(d => d.Discount, o => o.If((s, d) => d.Total > 100))
+                .ForProperty(d => d.Summary, o => o.Skip());
+        }
+    }
+
+    public class MappingOrderNoOrderModule : MappingModule
+    {
+        public MappingOrderNoOrderModule()
+        {
+            DefineMap<Invoice, InvoiceDto>()
+                .ForProperty(d => d.Total, o => o.MapSource(s => s.Amount * s.Quantity))
+                .ForProperty(d => d.Summary, o => o.MapWith<InvoiceSummaryResolver>())
+                .ForProperty(d => d.Discount, o => o.Skip());
+        }
+    }
+
+    [Fact]
+    public void SetMappingOrder_RunsResolverAfterTheMemberItDependsOn()
+    {
+        var engine = new MapEngine(new MappingOrderResolverModule());
+
+        var dto = engine.Map<Invoice, InvoiceDto>(new Invoice { Amount = 25m, Quantity = 2 });
+
+        Assert.Equal(50m, dto.Total);
+        Assert.Equal("Total: 50", dto.Summary);
+    }
+
+    [Fact]
+    public void WithoutSetMappingOrder_MembersRunInDeclarationOrder()
+    {
+        var engine = new MapEngine(new MappingOrderNoOrderModule());
+
+        var dto = engine.Map<Invoice, InvoiceDto>(new Invoice { Amount = 25m, Quantity = 2 });
+
+        Assert.Equal(50m, dto.Total);
+        Assert.Equal("Total: 0", dto.Summary);
+    }
+
+    [Theory]
+    [InlineData(60, 2, 5, 5)]
+    [InlineData(10, 2, 5, 0)]
+    public void SetMappingOrder_ConditionSeesMemberMappedEarlier(int amount, int quantity, int discount, int expectedDiscount)
+    {
+        var engine = new MapEngine(new MappingOrderConditionModule());
+
+        var dto = engine.Map<Invoice, InvoiceDto>(new Invoice { Amount = amount, Quantity = quantity, Discount = discount });
+
+        Assert.Equal(amount * quantity, dto.Total);
+        Assert.Equal(expectedDiscount, dto.Discount);
+    }
+
+    public class OrderedSource { public List<string> Log { get; } = new(); }
+    public class OrderedTarget
+    {
+        public string? A { get; set; }
+        public string? B { get; set; }
+        public string? C { get; set; }
+        public string? D { get; set; }
+        public string? E { get; set; }
+    }
+
+    public static string Record(OrderedSource source, string member)
+    {
+        source.Log.Add(member);
+        return member;
+    }
+
+    public class MappingOrderSequenceModule : MappingModule
+    {
+        public MappingOrderSequenceModule()
+        {
+            DefineMap<OrderedSource, OrderedTarget>()
+                .ForProperty(d => d.A, o => o.MapSource(s => Record(s, "A")))
+                .ForProperty(d => d.B, o => o.MapSource(s => Record(s, "B")).SetMappingOrder(5))
+                .ForProperty(d => d.C, o => o.MapSource(s => Record(s, "C")).SetMappingOrder(0))
+                .ForProperty(d => d.D, o => o.MapSource(s => Record(s, "D")).SetMappingOrder(-5))
+                .ForProperty(d => d.E, o => o.MapSource(s => Record(s, "E")));
+        }
+    }
+
+    [Fact]
+    public void SetMappingOrder_SortsNegativeZeroPositive_AndKeepsDeclarationOrderForTies()
+    {
+        var engine = new MapEngine(new MappingOrderSequenceModule());
+        var source = new OrderedSource();
+
+        var target = engine.Map<OrderedSource, OrderedTarget>(source);
+
+        Assert.Equal(new[] { "D", "A", "C", "E", "B" }, source.Log);
+        Assert.Equal("A", target.A);
+        Assert.Equal("B", target.B);
+        Assert.Equal("E", target.E);
+    }
+
+    public class OrderedBase { public int Value { get; set; } public string Label { get; set; } = ""; }
+    public class OrderedDerived : OrderedBase { public string Extra { get; set; } = ""; }
+    public class OrderedBaseDto { public string? Label { get; set; } public int Value { get; set; } }
+    public class OrderedDerivedDto : OrderedBaseDto { public string? Extra { get; set; } }
+
+    public class MappingOrderIncludeBaseModule : MappingModule
+    {
+        public MappingOrderIncludeBaseModule()
+        {
+            DefineMap<OrderedBase, OrderedBaseDto>()
+                .ForProperty(d => d.Value, o => o.SetMappingOrder(-1))
+                .ForProperty(d => d.Label, o => o.If((s, d) => d.Value > 0));
+            DefineMap<OrderedDerived, OrderedDerivedDto>().IncludeBase<OrderedBase, OrderedBaseDto>();
+        }
+    }
+
+    [Fact]
+    public void SetMappingOrder_IsInheritedThroughIncludeBase()
+    {
+        var engine = new MapEngine(new MappingOrderIncludeBaseModule());
+
+        var mapped = engine.Map<OrderedDerived, OrderedDerivedDto>(new OrderedDerived { Value = 3, Label = "kept", Extra = "x" });
+        var skipped = engine.Map<OrderedDerived, OrderedDerivedDto>(new OrderedDerived { Value = 0, Label = "dropped", Extra = "y" });
+
+        Assert.Equal("kept", mapped.Label);
+        Assert.Equal(3, mapped.Value);
+        Assert.Equal("x", mapped.Extra);
+        Assert.Null(skipped.Label);
+        Assert.Equal("y", skipped.Extra);
+    }
+
+    [Fact]
+    public void SetMappingOrder_MapNeverUsesGeneratedCode()
+    {
+        var engine = new MapEngine(new MappingOrderSequenceModule());
+
+        var info = engine.GetPlanInfo(typeof(OrderedSource), typeof(OrderedTarget));
+
+        Assert.NotEqual(AutoMapSharp.Generated.MapPlanKind.Generated, info.Kind);
+    }
 }

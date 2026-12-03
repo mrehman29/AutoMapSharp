@@ -1,1 +1,3 @@
 #nullable enable
+AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.SetMappingOrder(int mappingOrder) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.PropertyRule.MappingOrder.get -> int
