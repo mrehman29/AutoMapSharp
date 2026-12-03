@@ -21,6 +21,7 @@ public class NativeUser
     public SourceTier Tier { get; set; }
     public NativeAddress? Address { get; set; }
     public List<NativeLine> Lines { get; set; } = new();
+    public Dictionary<string, int> Counts { get; set; } = new();
 }
 
 public class NativeAddressDto { public string City { get; set; } = ""; }
@@ -36,6 +37,7 @@ public class NativeUserDto
     public string? AddressCity { get; set; }
     public NativeAddressDto? Address { get; set; }
     public List<NativeLineDto> Lines { get; set; } = new();
+    public Dictionary<int, string> Counts { get; set; } = new();
 }
 
 public class NativeModule : MappingModule
@@ -84,7 +86,8 @@ public static class Program
             Rating = 5,
             Tier = SourceTier.Gold,
             Address = new NativeAddress { City = "Cambridge" },
-            Lines = { new NativeLine { Sku = "APOLLO-11", Quantity = 1 }, new NativeLine { Sku = "LM-5", Quantity = 2 } }
+            Lines = { new NativeLine { Sku = "APOLLO-11", Quantity = 1 }, new NativeLine { Sku = "LM-5", Quantity = 2 } },
+            Counts = { ["1"] = 9 }
         };
 
         var dto = engine.Map<NativeUser, NativeUserDto>(user);
@@ -97,6 +100,7 @@ public static class Program
         if (dto.AddressCity != "Cambridge") failures.Add($"flattening: AddressCity={dto.AddressCity}");
         if (dto.Address?.City != "Cambridge") failures.Add($"nested object: Address.City={dto.Address?.City}");
         if (dto.Lines.Count != 2 || dto.Lines[1].Sku != "LM-5" || dto.Lines[1].Quantity != 2) failures.Add($"nested list: Count={dto.Lines.Count}");
+        if (dto.Counts.Count != 1 || dto.Counts[1] != "9") failures.Add("typed dictionary key/value conversions");
 
         var nullUser = engine.Map<NativeUser, NativeUserDto>(new NativeUser { Address = null, Rating = null });
         if (nullUser.AddressCity != null || nullUser.Address != null || nullUser.Rating != null) failures.Add("null handling");

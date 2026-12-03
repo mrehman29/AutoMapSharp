@@ -185,13 +185,25 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
         {
             if (_map != null)
             {
-                foreach (var (derivedSource, derivedDestination) in _map.IncludedDerivedTypes)
+                (Type DerivedSource, Type DerivedDestination)? best = null;
+                var bestSourceDepth = -1;
+                var bestDestinationDepth = -1;
+                foreach (var pair in _map.IncludedDerivedTypes)
                 {
-                    if (derivedSource.IsAssignableFrom(runtimeType) && typeof(TDestination).IsAssignableFrom(derivedDestination))
+                    if (pair.DerivedSource.IsAssignableFrom(runtimeType) && typeof(TDestination).IsAssignableFrom(pair.DerivedDestination))
                     {
-                        return _engine.GetHolder(derivedSource, derivedDestination);
+                        var sourceDepth = Depth(pair.DerivedSource);
+                        var destinationDepth = Depth(pair.DerivedDestination);
+                        if (sourceDepth > bestSourceDepth || (sourceDepth == bestSourceDepth && destinationDepth > bestDestinationDepth))
+                        {
+                            best = pair;
+                            bestSourceDepth = sourceDepth;
+                            bestDestinationDepth = destinationDepth;
+                        }
                     }
                 }
+
+                if (best is { } match) return _engine.GetHolder(match.DerivedSource, match.DerivedDestination);
             }
 
             if (config.Contains(runtimeType, typeof(TDestination)))

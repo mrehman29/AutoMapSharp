@@ -77,7 +77,7 @@ When mapping lists of base types (`List<Payment>` $\rightarrow$ `List<PaymentDto
 
 For a source object whose runtime type differs from the map's source type, the engine looks in this order for:
 
-1. An `Include` pair whose source type matches the runtime type.
+1. The most-specific matching `Include` pair, ordered by source inheritance depth and then destination inheritance depth.
 2. A map defined exactly for the runtime type and the requested destination type.
 3. When the destination type is abstract or an interface, the first defined map, in definition order, whose source type matches and whose destination type is concrete and assignable.
 
