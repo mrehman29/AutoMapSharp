@@ -148,12 +148,16 @@ public class SourceGeneratorTests
         Assert.Equal(4, result.Age);
     }
 
+    public class UnsupportedBaseSource { public string Name { get; set; } = ""; }
+    public class UnsupportedDerivedSource : UnsupportedBaseSource { public int Value { get; set; } }
+    public abstract class UnsupportedBaseDestination { public string Name { get; set; } = ""; }
+    public class UnsupportedDerivedDestination : UnsupportedBaseDestination { public int Value { get; set; } }
     public class UnsupportedBaseModule : MappingModule
     {
         public UnsupportedBaseModule()
         {
-            DefineMap<Animal, AnimalDto>().Include<Dog, DogDto>().BeforeMap((s, d) => { });
-            DefineMap<Dog, DogDto>().IncludeBase<Animal, AnimalDto>();
+            DefineMap<UnsupportedBaseSource, UnsupportedBaseDestination>().Include<UnsupportedDerivedSource, UnsupportedDerivedDestination>().BeforeMap((s, d) => { });
+            DefineMap<UnsupportedDerivedSource, UnsupportedDerivedDestination>().IncludeBase<UnsupportedBaseSource, UnsupportedBaseDestination>();
         }
     }
 
@@ -161,8 +165,8 @@ public class SourceGeneratorTests
     public void IncludeBase_UnsupportedBaseOptionsRejectGeneratedDerivedMap()
     {
         var engine = new MapEngine(new UnsupportedBaseModule());
-        Assert.NotEqual(MapPlanKind.Generated, engine.GetPlanInfo(typeof(Dog), typeof(DogDto)).Kind);
-        Assert.False(string.IsNullOrEmpty(engine.GetPlanInfo(typeof(Dog), typeof(DogDto)).Reason));
+        Assert.NotEqual(MapPlanKind.Generated, engine.GetPlanInfo(typeof(UnsupportedDerivedSource), typeof(UnsupportedDerivedDestination)).Kind);
+        Assert.False(string.IsNullOrEmpty(engine.GetPlanInfo(typeof(UnsupportedDerivedSource), typeof(UnsupportedDerivedDestination)).Reason));
     }
 
     public class TypedDictionarySource { public Dictionary<string, int>? Values { get; set; } = new(); }
@@ -262,6 +266,25 @@ public class SourceGeneratorTests
     {
         var engine = new MapEngine(new StringObjectModule());
         Assert.NotEqual(MapPlanKind.Generated, engine.GetPlanInfo(typeof(StringObjectSource), typeof(StringObjectDestination)).Kind);
+    }
+
+    public class KeyValueListSource { public List<KeyValuePair<string, int>> Values { get; set; } = new(); }
+    public class KeyValueListDestination { public List<KeyValuePair<string, int>> Values { get; set; } = new(); }
+    public class KeyValueListModule : MappingModule
+    {
+        public KeyValueListModule() => DefineMap<KeyValueListSource, KeyValueListDestination>();
+    }
+
+    [Fact]
+    public void KeyValuePairLists_AreGeneratedAsOrdinaryCollections()
+    {
+        var engine = new MapEngine(new KeyValueListModule());
+        Assert.Equal(GeneratedEnabled ? MapPlanKind.Generated : MapPlanKind.Compiled, engine.GetPlanInfo(typeof(KeyValueListSource), typeof(KeyValueListDestination)).Kind);
+        var mapped = engine.Map<KeyValueListSource, KeyValueListDestination>(new KeyValueListSource
+        {
+            Values = new List<KeyValuePair<string, int>> { new("alpha", 1) }
+        });
+        Assert.Equal(new KeyValuePair<string, int>("alpha", 1), Assert.Single(mapped.Values));
     }
 
     public interface IAnimalDto { string Name { get; set; } }
