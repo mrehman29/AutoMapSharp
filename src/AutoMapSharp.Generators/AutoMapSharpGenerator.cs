@@ -29,6 +29,9 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .WithMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseSpecialTypes | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
+    private static string PairKey(ITypeSymbol source, ITypeSymbol destination) =>
+        source.ToDisplayString(TypeFormat) + "->" + destination.ToDisplayString(TypeFormat);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var defineMaps = context.SyntaxProvider
@@ -59,6 +62,18 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
     private sealed class NotGeneratable : Exception
     {
         public NotGeneratable(string reason) : base(reason) { }
+    }
+
+    private sealed class MapInfo
+    {
+        public InvocationExpressionSyntax Invocation { get; set; } = null!;
+        public INamedTypeSymbol Source { get; set; } = null!;
+        public INamedTypeSymbol Destination { get; set; } = null!;
+        public Dictionary<string, string> Rules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<(string Source, string Destination)> IncludeBases { get; } = new();
+        public bool IncludeAllDerived { get; set; }
+        public string? UnsupportedReason { get; set; }
+        public string Key => PairKey(Source, Destination);
     }
 
     private sealed class Conventions
@@ -113,21 +128,32 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             }
 
             var seen = new HashSet<string>();
+            var definitions = new Dictionary<string, MapInfo>(StringComparer.Ordinal);
             foreach (var (invocation, source, destination) in maps)
             {
-                var key = source.ToDisplayString(TypeFormat) + "->" + destination.ToDisplayString(TypeFormat);
+                var key = PairKey(source, destination);
                 if (!seen.Add(key))
                 {
                     continue;
                 }
 
+                var info = new MapInfo { Invocation = invocation, Source = source, Destination = destination };
+                try { info.Rules = ReadChain(invocation); }
+                catch (NotGeneratable ex) { info.UnsupportedReason = ex.Message; }
+                ReadInheritanceCalls(info);
+                definitions.Add(key, info);
+            }
+
+            foreach (var info in definitions.Values)
+            {
                 try
                 {
-                    GenerateMap(invocation, source, destination);
+                    var rules = ResolveEffectiveRules(info, definitions, new HashSet<string>(StringComparer.Ordinal));
+                    GenerateMap(info.Invocation, info.Source, info.Destination, rules);
                 }
                 catch (NotGeneratable ex)
                 {
-                    _context.ReportDiagnostic(Diagnostic.Create(NotGenerated, invocation.GetLocation(), source.Name, destination.Name, ex.Message));
+                    _context.ReportDiagnostic(Diagnostic.Create(NotGenerated, info.Invocation.GetLocation(), info.Source.Name, info.Destination.Name, ex.Message));
                 }
             }
 
@@ -183,7 +209,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             public string Next(string prefix) => "__" + prefix + Counter++;
         }
 
-        private void GenerateMap(InvocationExpressionSyntax invocation, INamedTypeSymbol source, INamedTypeSymbol destination)
+        private void GenerateMap(InvocationExpressionSyntax invocation, INamedTypeSymbol source, INamedTypeSymbol destination, Dictionary<string, string> rules)
         {
             RequireAccessible(source);
             RequireAccessible(destination);
@@ -193,7 +219,6 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 throw new NotGeneratable("the destination is not a class or interface");
             }
 
-            var rules = ReadChain(invocation);
             var hasInclude = HasChainCall(invocation, "Include");
             var hasIncludeAllDerived = HasChainCall(invocation, "IncludeAllDerived");
             if (destination.IsAbstract || destination.TypeKind == TypeKind.Interface)
@@ -295,6 +320,66 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 current = call;
             }
             return false;
+        }
+
+        private void ReadInheritanceCalls(MapInfo info)
+        {
+            SyntaxNode current = info.Invocation;
+            while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
+            {
+                var method = _compilation.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol as IMethodSymbol;
+                if (method?.Name == "IncludeAllDerived") info.IncludeAllDerived = true;
+                if (method?.Name == "IncludeBase" && method.TypeArguments.Length == 2 &&
+                    method.TypeArguments[0] is INamedTypeSymbol baseSource && method.TypeArguments[1] is INamedTypeSymbol baseDestination)
+                {
+                    info.IncludeBases.Add((baseSource.ToDisplayString(TypeFormat), baseDestination.ToDisplayString(TypeFormat)));
+                }
+                current = call;
+            }
+        }
+
+        private Dictionary<string, string> ResolveEffectiveRules(MapInfo info, Dictionary<string, MapInfo> definitions, HashSet<string> visiting)
+        {
+            if (info.UnsupportedReason != null) throw new NotGeneratable(info.UnsupportedReason);
+            if (!visiting.Add(info.Key)) throw new NotGeneratable("IncludeBase forms a cycle");
+
+            var bases = new List<string>(info.IncludeBases.Select(b => b.Source + "->" + b.Destination));
+            foreach (var possibleBase in definitions.Values)
+            {
+                if (possibleBase.Key == info.Key || !possibleBase.IncludeAllDerived || bases.Contains(possibleBase.Key)) continue;
+                if (IsImplicitlyAssignable(info.Source, possibleBase.Source) && IsImplicitlyAssignable(info.Destination, possibleBase.Destination))
+                    bases.Add(possibleBase.Key);
+            }
+
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var baseKey in bases)
+            {
+                if (!definitions.TryGetValue(baseKey, out var baseInfo))
+                {
+                    visiting.Remove(info.Key);
+                    throw new NotGeneratable("it calls IncludeBase for a map the generator could not read");
+                }
+
+                try
+                {
+                    foreach (var rule in ResolveEffectiveRules(baseInfo, definitions, visiting)) result[rule.Key] = rule.Value;
+                }
+                catch (NotGeneratable ex)
+                {
+                    visiting.Remove(info.Key);
+                    throw new NotGeneratable($"inherited base map {baseInfo.Source.Name} -> {baseInfo.Destination.Name} is not generatable ({ex.Message})");
+                }
+            }
+
+            foreach (var rule in info.Rules) result[rule.Key] = rule.Value;
+            visiting.Remove(info.Key);
+            return result;
+        }
+
+        private bool IsImplicitlyAssignable(ITypeSymbol derived, ITypeSymbol baseType)
+        {
+            var conversion = _compilation.ClassifyConversion(derived, baseType);
+            return conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference);
         }
 
         private static void AppendDictionaryHelpers(StringBuilder file)
@@ -999,9 +1084,13 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.IDictionary<TKey, TValue>" &&
                 SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], key) && SymbolEqualityComparer.Default.Equals(i.TypeArguments[1], value));
 
-        private static bool IsStringObjectDictionary(ITypeSymbol type) =>
-            type.AllInterfaces.Any(i => i.Name is "IDictionary" or "IReadOnlyDictionary" && i.TypeArguments.Length == 2 &&
-                                        i.TypeArguments[0].SpecialType == SpecialType.System_String && i.TypeArguments[1].SpecialType == SpecialType.System_Object);
+        private static bool IsStringObjectDictionary(ITypeSymbol type)
+        {
+            var interfaces = type.AllInterfaces.ToList();
+            if (type is INamedTypeSymbol { TypeKind: TypeKind.Interface } named) interfaces.Add(named);
+            return interfaces.Any(i => i.Name is "IDictionary" or "IReadOnlyDictionary" && i.TypeArguments.Length == 2 &&
+                                       i.TypeArguments[0].SpecialType == SpecialType.System_String && i.TypeArguments[1].SpecialType == SpecialType.System_Object);
+        }
 
         private static ITypeSymbol? ElementType(ITypeSymbol type)
         {
