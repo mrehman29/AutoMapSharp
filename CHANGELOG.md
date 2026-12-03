@@ -12,6 +12,7 @@ The first stable release of AutoMapSharp. This section is finalized when the rel
 - **Public API baseline.** The public API of `AutoMapSharp`, `AutoMapSharp.Collections` and `AutoMapSharp.Extensions.DependencyInjection` is recorded in `PublicAPI.Shipped.txt` and checked on every build by `Microsoft.CodeAnalysis.PublicApiAnalyzers`, so an accidental breaking change fails the build.
 - **Diagnostics frozen.** AMS001 to AMS003 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
 - **XML documentation.** Every public type and member is documented, and a missing comment now fails the build.
+- **Member value resolvers.** Added `IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>` support for `ForProperty` and `ForPath`.
 
 ## 1.0.0-preview.1
 

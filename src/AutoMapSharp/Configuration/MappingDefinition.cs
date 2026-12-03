@@ -60,6 +60,14 @@ internal sealed class PropertyMappingOptions<TSource, TDestination, TMember> : I
         return MapWith(typeof(TResolver));
     }
 
+    public IPropertyMappingOptions<TSource, TDestination, TMember> MapWith<TResolver, TSourceMember>(Expression<Func<TSource, TSourceMember>> sourceMember)
+        where TResolver : IMemberValueResolver<TSource, TDestination, TSourceMember, TMember>
+    {
+        _rule.SourceExpression = sourceMember ?? throw new ArgumentNullException(nameof(sourceMember));
+        _rule.CustomResolverType = typeof(TResolver);
+        return this;
+    }
+
     public IPropertyMappingOptions<TSource, TDestination, TMember> MapWith(Type resolverType)
     {
         if (resolverType == null) throw new ArgumentNullException(nameof(resolverType));
@@ -173,6 +181,14 @@ internal sealed class PathMappingOptions<TSource, TDestination, TMember> : IPath
     public PathMappingOptions(PropertyRule rule)
     {
         _rule = rule;
+    }
+
+    public IPathMappingOptions<TSource, TDestination, TMember> MapWith<TResolver, TSourceMember>(Expression<Func<TSource, TSourceMember>> sourceMember)
+        where TResolver : IMemberValueResolver<TSource, TDestination, TSourceMember, TMember>
+    {
+        _rule.SourceExpression = sourceMember ?? throw new ArgumentNullException(nameof(sourceMember));
+        _rule.CustomResolverType = typeof(TResolver);
+        return this;
     }
 
     public IPathMappingOptions<TSource, TDestination, TMember> Skip()

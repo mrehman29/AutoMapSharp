@@ -208,8 +208,9 @@ internal sealed class PlanBuilder
         var target = Expression.MakeMemberAccess(destination, member);
 
         Expression? existing = !memberType.IsValueType && canRead && rule?.UseDestinationValue != false ? target : null;
+        Expression? currentTarget = canRead ? target : null;
 
-        var value = BuildValue(rule, member.Name, memberType, destination, existing, useConventions: true);
+        var value = BuildValue(rule, member.Name, memberType, destination, existing, useConventions: true, currentTarget);
         if (value == null)
         {
             return null;
@@ -420,7 +421,7 @@ internal sealed class PlanBuilder
         return Expression.Default(parameter.ParameterType);
     }
 
-    private Expression? BuildValue(PropertyRule? rule, string memberName, Type memberType, Expression destination, Expression? existing, bool useConventions)
+    private Expression? BuildValue(PropertyRule? rule, string memberName, Type memberType, Expression destination, Expression? existing, bool useConventions, Expression? currentTarget = null)
     {
         if (rule?.HasConstantValue == true)
         {
@@ -430,7 +431,7 @@ internal sealed class PlanBuilder
         Expression? raw = null;
         if (rule?.CustomResolverType != null)
         {
-            raw = BuildResolverCall(rule.CustomResolverType, destination);
+            raw = BuildResolverCall(rule.CustomResolverType, rule, memberName, destination, currentTarget ?? existing, useConventions);
         }
         else if (rule?.SourceExpression != null)
         {
@@ -511,16 +512,34 @@ internal sealed class PlanBuilder
         return ParameterReplacer.Replace(body, parameter, ConvertIfNeeded(_source, parameter.Type));
     }
 
-    private Expression BuildResolverCall(Type resolverType, Expression destination)
+    private Expression BuildResolverCall(Type resolverType, PropertyRule rule, string memberName, Expression destination, Expression? currentTarget, bool useConventions)
     {
-        var resolverInterface = resolverType.GetInterfaces().FirstOrDefault(i =>
+        var interfaces = resolverType.GetInterfaces();
+        var propertyResolver = interfaces.FirstOrDefault(i =>
             i.IsGenericType &&
             i.GetGenericTypeDefinition() == typeof(IPropertyResolver<,,>) &&
             i.GetGenericArguments()[0].IsAssignableFrom(_sourceType) &&
-            i.GetGenericArguments()[1].IsAssignableFrom(_destinationType))
-            ?? throw new AutoMapSharpConfigurationException(
-                $"Resolver type '{resolverType.FullName}' does not implement IPropertyResolver<{_sourceType.Name}, {_destinationType.Name}, TMember>.");
+            i.GetGenericArguments()[1].IsAssignableFrom(_destinationType));
+        var memberResolver = interfaces.FirstOrDefault(i =>
+            i.IsGenericType &&
+            i.GetGenericTypeDefinition() == typeof(IMemberValueResolver<,,,>) &&
+            i.GetGenericArguments()[0].IsAssignableFrom(_sourceType) &&
+            i.GetGenericArguments()[1].IsAssignableFrom(_destinationType));
 
+        var preferMember = rule.SourceExpression != null || rule.SourceMemberName != null;
+        if (preferMember && memberResolver != null)
+            return BuildMemberResolverCall(resolverType, memberResolver, rule, memberName, destination, currentTarget, useConventions);
+        if (propertyResolver != null)
+            return BuildPropertyResolverCall(resolverType, propertyResolver, destination);
+        if (memberResolver != null)
+            return BuildMemberResolverCall(resolverType, memberResolver, rule, memberName, destination, currentTarget, useConventions);
+
+        throw new AutoMapSharpConfigurationException(
+            $"Resolver type '{resolverType.FullName}' does not implement a compatible IPropertyResolver or IMemberValueResolver for '{_sourceType.Name}' and '{_destinationType.Name}'.");
+    }
+
+    private Expression BuildPropertyResolverCall(Type resolverType, Type resolverInterface, Expression destination)
+    {
         var args = resolverInterface.GetGenericArguments();
         var factory = new InstanceFactory(resolverType);
         return Expression.Call(
@@ -528,6 +547,42 @@ internal sealed class PlanBuilder
             resolverInterface.GetMethod("Resolve")!,
             ConvertIfNeeded(_source, args[0]),
             ConvertIfNeeded(destination, args[1]),
+            _context);
+    }
+
+    private Expression BuildMemberResolverCall(Type resolverType, Type resolverInterface, PropertyRule rule, string memberName, Expression destination, Expression? currentTarget, bool useConventions)
+    {
+        var args = resolverInterface.GetGenericArguments();
+        Expression? sourceMember = null;
+        if (rule.SourceExpression != null)
+            sourceMember = InlineSourceExpression(rule.SourceExpression);
+        else if (rule.SourceMemberName != null)
+        {
+            var named = SourceMemberMatcher.GetSourceMembers(_sourceType, _map)
+                .FirstOrDefault(m => string.Equals(m.Name, rule.SourceMemberName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new AutoMapSharpConfigurationException(
+                    $"Type '{_sourceType.FullName}' has no public property or field named '{rule.SourceMemberName}', used by MapSource for member '{memberName}'.");
+            sourceMember = Expression.MakeMemberAccess(_source, named);
+        }
+        else if (useConventions)
+        {
+            var access = SourceMemberMatcher.Find(_sourceType, memberName, _map);
+            if (access != null) sourceMember = SourceMemberMatcher.BuildRead(_source, access);
+        }
+
+        if (sourceMember == null)
+            throw new AutoMapSharpConfigurationException($"Member value resolver '{resolverType.FullName}' on '{_destinationType.FullName}.{memberName}' requires a source member.");
+
+        var convertedSourceMember = ConvertValue(sourceMember, args[2], null, _context);
+        var destMember = currentTarget != null ? ConvertIfNeeded(currentTarget, args[3]) : Expression.Default(args[3]);
+        var factory = new InstanceFactory(resolverType);
+        return Expression.Call(
+            Expression.Convert(factory.CreateExpression(_context), resolverInterface),
+            resolverInterface.GetMethod("Resolve")!,
+            ConvertIfNeeded(_source, args[0]),
+            ConvertIfNeeded(destination, args[1]),
+            convertedSourceMember,
+            destMember,
             _context);
     }
 

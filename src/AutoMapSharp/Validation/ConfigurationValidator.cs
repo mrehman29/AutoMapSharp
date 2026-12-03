@@ -87,6 +87,11 @@ internal sealed class ConfigurationValidator
             {
                 if (rule.IsIgnored || rule.HasConstantValue || rule.CustomResolverType != null)
                 {
+                    if (rule.CustomResolverType != null)
+                    {
+                        if (rule.SourceExpression != null) AddConsumed(rule.SourceExpression, consumedSource);
+                        else if (rule.SourceMemberName != null) consumedSource.Add(rule.SourceMemberName);
+                    }
                     continue;
                 }
 
