@@ -92,7 +92,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
         var destProps = GetWritableProperties(destinationType);
         var sourceProps = GetReadableProperties(sourceType);
-        var includedTypes = CollectIncludedMemberTypes(invocation, context.SemanticModel, out var includedUnknown);
+        var includedTypes = CollectIncludedMemberTypes(invocation, context.SemanticModel);
 
         foreach (var destProp in destProps)
         {
@@ -108,10 +108,18 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             var flattened = matchingSourceType == null && CanFlatten(sourceProps, destProp.Name);
 
             // IncludeMembers: the same matching on each included child, in order, after the source type itself.
+            // An argument that could not be read (null) may supply the member, so nothing is reported from there on.
+            var includedUnknown = false;
             if (matchingSourceType == null && !flattened)
             {
                 foreach (var childType in includedTypes)
                 {
+                    if (childType == null)
+                    {
+                        includedUnknown = true;
+                        break;
+                    }
+
                     var childProps = GetReadableProperties(childType);
                     matchingSourceType = FindMatchingSourceMemberType(childType, childProps, destProp.Name, conventions);
                     if (matchingSourceType != null || CanFlatten(childProps, destProp.Name))
@@ -122,9 +130,14 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                 }
             }
 
+            if (includedUnknown)
+            {
+                continue;
+            }
+
             if (matchingSourceType == null)
             {
-                if (flattened || includedUnknown)
+                if (flattened)
                 {
                     continue;
                 }
@@ -521,13 +534,12 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// The types of the members passed to <c>IncludeMembers</c> on this map, in call order. <paramref name="unknown"/> is
-    /// true when an argument could not be read, so unmapped members are not reported.
+    /// The types of the members passed to <c>IncludeMembers</c> on this map, in matching order. An argument that could not be
+    /// read is kept in its position as null, so members it might supply are not reported.
     /// </summary>
-    private static List<INamedTypeSymbol> CollectIncludedMemberTypes(InvocationExpressionSyntax defineMap, SemanticModel model, out bool unknown)
+    private static List<INamedTypeSymbol?> CollectIncludedMemberTypes(InvocationExpressionSyntax defineMap, SemanticModel model)
     {
-        unknown = false;
-        var types = new List<INamedTypeSymbol>();
+        var types = new List<INamedTypeSymbol?>();
         SyntaxNode current = defineMap;
         while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
         {
@@ -541,7 +553,13 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             {
                 foreach (var argument in call.ArgumentList.Arguments)
                 {
-                    var body = argument.Expression switch
+                    var expression = argument.Expression;
+                    while (expression is ParenthesizedExpressionSyntax parenthesized)
+                    {
+                        expression = parenthesized.Expression;
+                    }
+
+                    var body = expression switch
                     {
                         SimpleLambdaExpressionSyntax simple => simple.Body as ExpressionSyntax,
                         ParenthesizedLambdaExpressionSyntax paren => paren.Body as ExpressionSyntax,
@@ -564,7 +582,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     }
                     else
                     {
-                        unknown = true;
+                        types.Add(null);
                     }
                 }
             }

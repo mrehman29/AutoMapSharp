@@ -375,6 +375,12 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
 
                 while (body is CastExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
                 {
+                    // Only a cast to object keeps the member's meaning; the runtime rejects any other conversion.
+                    if (body is CastExpressionSyntax objectCast && model.GetTypeInfo(objectCast.Type).Type?.SpecialType != SpecialType.System_Object)
+                    {
+                        throw new NotGeneratable("an IncludeMembers expression could not be read");
+                    }
+
                     body = body switch
                     {
                         CastExpressionSyntax cast => cast.Expression,
@@ -606,7 +612,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 foreach (var member in current.GetMembers())
                 {
                     if (member.IsStatic || member.DeclaredAccessibility != Accessibility.Public) continue;
-                    if (member is IPropertySymbol { IsIndexer: false, GetMethod: not null } property)
+                    if (member is IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public } property)
                     {
                         candidates.Add((property.Name, property));
                     }
@@ -660,14 +666,17 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             }
 
             var type = MemberType(path[index]);
-            if (type.IsValueType)
+            var nullable = UnderlyingNullable(type) != null;
+            if (type.IsValueType && !nullable)
             {
                 return Read("(" + access + ")", path, index + 1, map);
             }
 
+            // For Nullable<T> the pattern variable is a T, so it is converted back before the next step reads it.
             var variable = map.Next("p");
+            var next = nullable ? "((" + type.ToDisplayString(TypeFormat) + ")" + variable + ")" : variable;
             var finalType = MemberType(path[path.Count - 1]).ToDisplayString(TypeFormat);
-            return "(" + access + " is { } " + variable + " ? " + Read(variable, path, index + 1, map) + " : default(" + finalType + "))";
+            return "(" + access + " is { } " + variable + " ? " + Read(next, path, index + 1, map) + " : default(" + finalType + "))";
         }
 
         private string Convert(string value, ITypeSymbol from, ITypeSymbol to, string? existing, string context, MapState map)

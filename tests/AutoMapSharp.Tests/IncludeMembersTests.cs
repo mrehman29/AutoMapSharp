@@ -318,6 +318,79 @@ public class IncludeMembersTests
         Assert.Equal(new[] { "Child", "GrandChild" }, chain.Select(m => m.Name).ToArray());
     }
 
+    // Review fixes: Nullable<T> child, private getter in a child, conversions in the expression.
+    public struct Dimensions { public int Width { get; set; } public string Unit { get; set; } }
+    public class Box { public int Id { get; set; } public Dimensions? Size { get; set; } }
+    public class BoxDto { public int Id { get; set; } public int Width { get; set; } public string? Unit { get; set; } }
+    public class Secretive { public string Name { private get; set; } = ""; public string Code { get; set; } = ""; public string Reveal() => Name; }
+    public class Holder { public Secretive? Inner { get; set; } }
+    public class HolderDto { public string? Code { get; set; } public string? Name { get; set; } }
+    public class Raw { public string Name { get; set; } = "raw"; }
+    public class Normalized { public string Name { get; set; } = ""; public static implicit operator Normalized(Raw raw) => new() { Name = "normalized" }; }
+    public class RawHolder { public Raw Raw { get; set; } = new(); }
+    public class RawHolderDto { public string? Name { get; set; } }
+
+    public class ReviewFixesModule : MappingModule
+    {
+        public ReviewFixesModule()
+        {
+            DefineMap<Box, BoxDto>().IncludeMembers(s => s.Size!.Value);
+            DefineMap<Holder, HolderDto>().IncludeMembers(s => s.Inner);
+            DefineMap<RawHolder, RawHolderDto>().IncludeMembers(s => (object)s.Raw);
+        }
+    }
+
+    private static readonly MapEngine ReviewEngine = new(new ReviewFixesModule());
+
+    [Fact]
+    public void NullableStructChild_WithoutValue_YieldsDefaults()
+    {
+        var empty = ReviewEngine.Map<Box, BoxDto>(new Box { Id = 1, Size = null });
+        var full = ReviewEngine.Map<Box, BoxDto>(new Box { Id = 2, Size = new Dimensions { Width = 7, Unit = "cm" } });
+        var info = ReviewEngine.GetPlanInfo(typeof(Box), typeof(BoxDto));
+
+        Assert.Equal(1, empty.Id);
+        Assert.Equal(0, empty.Width);
+        Assert.Null(empty.Unit);
+        Assert.Equal(7, full.Width);
+        Assert.Equal("cm", full.Unit);
+        Assert.True(GeneratedEnabled == (info.Kind == MapPlanKind.Generated), info.Kind + ": " + info.Reason);
+    }
+
+    [Fact]
+    public void PrivateGetterInChild_DoesNotBreakGeneratedCode()
+    {
+        // Before the fix the generator emitted a read of the private getter and this project failed to compile.
+        var dto = ReviewEngine.Map<Holder, HolderDto>(new Holder { Inner = new Secretive { Name = "hidden", Code = "C1" } });
+
+        Assert.Equal("C1", dto.Code);
+        Assert.Equal("hidden", dto.Name);
+    }
+
+    [Fact]
+    public void ExplicitCastToObject_IsAccepted()
+    {
+        Assert.Equal("raw", ReviewEngine.Map<RawHolder, RawHolderDto>(new RawHolder()).Name);
+    }
+
+    public class UserConversionModule : MappingModule
+    {
+        public UserConversionModule() { DefineMap<RawHolder, RawHolderDto>().IncludeMembers(s => (Normalized)s.Raw); }
+    }
+
+    public class BaseCastModule : MappingModule
+    {
+        public BaseCastModule() { DefineMap<Holder, HolderDto>().IncludeMembers(s => (IComparable)(object)s.Inner!); }
+    }
+
+    [Fact]
+    public void ConversionsOtherThanBoxing_AreRejected()
+    {
+        var userDefined = Assert.Throws<AutoMapSharpConfigurationException>(() => new UserConversionModule());
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new BaseCastModule());
+        Assert.Contains("IncludeMembers", userDefined.Message);
+    }
+
     public class InvalidIdentityModule : MappingModule
     {
         public InvalidIdentityModule() { DefineMap<Account, AccountDto>().IncludeMembers(s => s); }

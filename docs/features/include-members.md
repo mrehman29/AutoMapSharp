@@ -34,7 +34,7 @@ public class OrderModule : MappingModule
 * **IncludeBase** inherits a base map's included members. The derived map's own included members are tried first.
 * **Validation.** `AssertConfigurationIsValid()` treats members supplied by an included child as mapped, for `MemberList.Destination` and `MemberList.Source`.
 * **Projections.** `ProjectOnto` reads included members through the child navigation, for example `o.Customer.Name`.
-* **Source generator and analyzers.** The generator emits null-safe reads through the child, so these maps run as generated code and in Native AOT. AMS001 does not report members an included child supplies, and AMS002 checks their types.
+* **Source generator and analyzers.** The generator emits null-safe reads through the child, so maps whose included members are declared on the map itself run as generated code and in Native AOT. Members supplied only by an `IncludeBase` base map's `IncludeMembers` use a runtime plan, which is not supported under Native AOT. AMS001 does not report members an included child supplies, and AMS002 checks their types.
 
 ## Not supported
 

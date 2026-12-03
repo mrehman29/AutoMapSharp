@@ -82,6 +82,55 @@ public class M : MappingModule { public M() { DefineMap<Account, AccountDto>().I
         Assert.DoesNotContain(diagnostics, d => d.Id == "AMS001" && d.GetMessage().Contains("Email"));
     }
 
+    private const string OrderTypes = @"
+using AutoMapSharp;
+public class First { public int Code { get; set; } }
+public class Second { public System.DateTime Code { get; set; } }
+public class Holder { public First First { get; set; } = new(); public Second Second { get; set; } = new(); }
+public class HolderDto { public int Code { get; set; } }
+";
+
+    [Fact]
+    public async Task ParenthesizedLambda_IsRead_AndKeepsItsPosition()
+    {
+        // First.Code (int) matches first at run time, so Second.Code (DateTime) must not be type-checked.
+        var code = OrderTypes + @"
+public class M : MappingModule { public M() { DefineMap<Holder, HolderDto>().IncludeMembers((s => s.First), s => s.Second); } }";
+
+        var diagnostics = await AnalyzeAsync(code);
+
+        Assert.DoesNotContain(diagnostics, d => d.Id is "AMS001" or "AMS002");
+    }
+
+    [Fact]
+    public async Task UnreadableArgument_BeforeTheMatch_SuppressesTypeCheck()
+    {
+        var code = OrderTypes + @"
+public class M : MappingModule
+{
+    public M()
+    {
+        System.Linq.Expressions.Expression<System.Func<Holder, object?>> first = s => s.First;
+        DefineMap<Holder, HolderDto>().IncludeMembers(first, s => s.Second);
+    }
+}";
+
+        var diagnostics = await AnalyzeAsync(code);
+
+        Assert.DoesNotContain(diagnostics, d => d.Id is "AMS001" or "AMS002");
+    }
+
+    [Fact]
+    public async Task KnownFirstMatch_IsStillTypeChecked()
+    {
+        var code = OrderTypes + @"
+public class M : MappingModule { public M() { DefineMap<Holder, HolderDto>().IncludeMembers(s => s.Second, (s => s.First)); } }";
+
+        var diagnostics = await AnalyzeAsync(code);
+
+        Assert.Contains(diagnostics, d => d.Id == "AMS002" && d.GetMessage().Contains("Code"));
+    }
+
     [Fact]
     public async Task IncompatibleIncludedMemberTypes_AreReported()
     {

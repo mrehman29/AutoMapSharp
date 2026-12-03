@@ -483,8 +483,11 @@ internal sealed class MappingDefinition<TSource, TDestination> : IMappingDefinit
 
     private static IReadOnlyList<MemberInfo> ExtractMemberChain(LambdaExpression expression)
     {
+        // Only the conversion to object that the lambda's return type adds (boxing) is removed. Any other conversion,
+        // such as a user-defined operator or a cast to another type, would change what is matched, so it is rejected below.
         var body = expression.Body;
-        while (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } unary &&
+            unary.Type == typeof(object))
         {
             body = unary.Operand;
         }

@@ -244,21 +244,23 @@ internal static class SourceMemberMatcher
             return step;
         }
 
-        if (step.Type.IsValueType)
+        var isNullable = Nullable.GetUnderlyingType(step.Type) != null;
+        if (step.Type.IsValueType && !isNullable)
         {
             return BuildRead(step, steps, index + 1);
         }
 
+        // A null reference or a Nullable<T> without a value yields the default instead of throwing.
         var temp = Expression.Variable(step.Type, "step" + index);
         var rest = BuildRead(temp, steps, index + 1);
+        var isNull = isNullable
+            ? (Expression)Expression.Not(Expression.Property(temp, "HasValue"))
+            : Expression.Equal(temp, Expression.Constant(null, step.Type));
         return Expression.Block(
             rest.Type,
             new[] { temp },
             Expression.Assign(temp, step),
-            Expression.Condition(
-                Expression.Equal(temp, Expression.Constant(null, step.Type)),
-                Expression.Default(rest.Type),
-                rest));
+            Expression.Condition(isNull, Expression.Default(rest.Type), rest));
     }
 
     private static Expression Access(Expression instance, MemberInfo member) => member switch
