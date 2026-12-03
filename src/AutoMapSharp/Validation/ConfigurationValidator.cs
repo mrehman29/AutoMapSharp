@@ -91,6 +91,11 @@ internal sealed class ConfigurationValidator
                     {
                         if (rule.SourceExpression != null) AddConsumed(rule.SourceExpression, consumedSource);
                         else if (rule.SourceMemberName != null) consumedSource.Add(rule.SourceMemberName);
+                        else if (UsesMemberValueResolver(rule.CustomResolverType, sourceType, destinationType))
+                        {
+                            var resolverSource = SourceMemberMatcher.Find(sourceType, member.Name, map);
+                            if (resolverSource != null) consumedSource.Add(resolverSource.Steps[0].Name);
+                        }
                     }
                     continue;
                 }
@@ -172,6 +177,19 @@ internal sealed class ConfigurationValidator
                 ValidateMap(nestedSource, nestedDestination, null, nestedContext);
             }
         }
+    }
+
+    private static bool UsesMemberValueResolver(Type resolverType, Type sourceType, Type destinationType)
+    {
+        var interfaces = resolverType.GetInterfaces();
+        var hasPropertyResolver = interfaces.Any(i => i.IsGenericType &&
+            i.GetGenericTypeDefinition() == typeof(IPropertyResolver<,,>) &&
+            i.GetGenericArguments()[0].IsAssignableFrom(sourceType) &&
+            i.GetGenericArguments()[1].IsAssignableFrom(destinationType));
+        return !hasPropertyResolver && interfaces.Any(i => i.IsGenericType &&
+            i.GetGenericTypeDefinition() == typeof(IMemberValueResolver<,,,>) &&
+            i.GetGenericArguments()[0].IsAssignableFrom(sourceType) &&
+            i.GetGenericArguments()[1].IsAssignableFrom(destinationType));
     }
 
     /// <summary>

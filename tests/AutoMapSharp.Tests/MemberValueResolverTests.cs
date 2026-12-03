@@ -1,17 +1,31 @@
 using AutoMapSharp;
 using AutoMapSharp.Configuration;
+using AutoMapSharp.Exceptions;
+using AutoMapSharp.Generated;
+using AutoMapSharp.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
+using System;
+using System.Linq;
 using Xunit;
 
 namespace AutoMapSharp.Tests;
 
 public class MemberValueResolverTests
 {
-    public sealed class Source { public string? Name { get; set; } }
+    public sealed class Source { public string? Name { get; set; } public int Number { get; set; } }
     public sealed class NestedSource { public Child? Customer { get; set; } }
     public sealed class Child { public string? City { get; set; } }
     public sealed class PathDestination { public NestedDestination? Nested { get; set; } }
     public sealed class NestedDestination { public string? Value { get; set; } }
     public sealed class Destination { public string? Value { get; set; } }
+    public sealed class EmptySource { public string? Other { get; set; } }
+    public sealed class ConventionSource { public string? Value { get; set; } }
+    public sealed class NumericSource { public int Value { get; set; } }
+    public sealed class NumericDestination { public string? Value { get; set; } }
+    public sealed record CtorDestination(string Value);
+    public sealed class DiMarker { public string Suffix => "!"; }
+    public sealed class DiSource { public string? Input { get; set; } }
+    public sealed class DiDestination { public string? Output { get; set; } }
 
     public sealed class Resolver : IMemberValueResolver<Source, Destination, string?, string?>
     {
@@ -44,6 +58,91 @@ public class MemberValueResolverTests
     public sealed class PathResolver : IMemberValueResolver<Source, PathDestination, string?, string?>
     {
         public string? Resolve(Source source, PathDestination destination, string? sourceMember, string? destMember, ResolutionContext context) => $"{sourceMember}:{destMember}";
+    }
+
+    public sealed class MultiResolver : IMemberValueResolver<Source, Destination, int, string?>, IMemberValueResolver<Source, Destination, int, int>
+    {
+        string? IMemberValueResolver<Source, Destination, int, string?>.Resolve(Source s, Destination d, int v, string? old, ResolutionContext c) => $"text:{v}";
+        int IMemberValueResolver<Source, Destination, int, int>.Resolve(Source s, Destination d, int v, int old, ResolutionContext c) => v + old;
+    }
+
+    public sealed class StringMemberResolver : IMemberValueResolver<Source, Destination, string?, string?>
+    {
+        public string? Resolve(Source s, Destination d, string? v, string? old, ResolutionContext c) => v;
+    }
+
+    public sealed class CtorResolver : IMemberValueResolver<Source, CtorDestination, string?, string>
+    {
+        public string Resolve(Source s, CtorDestination d, string? v, string old, ResolutionContext c) => $"resolved:{v}";
+    }
+
+    public sealed class PassThroughResolver : IMemberValueResolver<Source, Destination, string?, string?>
+    {
+        public string? Resolve(Source s, Destination d, string? v, string? old, ResolutionContext c) => v;
+    }
+
+    public sealed class ConventionResolver : IMemberValueResolver<ConventionSource, Destination, string?, string?>
+    {
+        public string? Resolve(ConventionSource s, Destination d, string? v, string? old, ResolutionContext c) => $"[{v}]";
+    }
+
+    public sealed class NoMatchResolver : IMemberValueResolver<EmptySource, Destination, string?, string?>
+    {
+        public string? Resolve(EmptySource s, Destination d, string? v, string? old, ResolutionContext c) => v;
+    }
+
+    public sealed class DiResolver : IMemberValueResolver<DiSource, DiDestination, string?, string?>
+    {
+        private readonly DiMarker _marker;
+        public DiResolver(DiMarker marker) => _marker = marker;
+        public string? Resolve(DiSource s, DiDestination d, string? v, string? old, ResolutionContext c) => v + _marker.Suffix;
+    }
+
+    public sealed class NumericModule : MappingModule
+    {
+        public NumericModule() => DefineMap<NumericSource, NumericDestination>()
+            .ForProperty(d => d.Value, o => o.MapWith<IntToStringResolver, int>(s => s.Value));
+    }
+
+    public sealed class IntToStringResolver : IMemberValueResolver<NumericSource, NumericDestination, int, string?>
+    {
+        public string? Resolve(NumericSource s, NumericDestination d, int v, string? old, ResolutionContext c) => $"{v}:{old}";
+    }
+
+    public sealed class CtorModule : MappingModule
+    {
+        public CtorModule() => DefineMap<Source, CtorDestination>()
+            .ForProperty(d => d.Value, o => o.MapWith<CtorResolver, string?>(s => s.Name));
+    }
+
+    public sealed class CtorShadowModule : MappingModule
+    {
+        public CtorShadowModule() => DefineMap<Source, CtorDestination>()
+            .ForProperty(d => d.Value, o => o.MapWith<CtorResolver, string?>(s => s.Name))
+            .ForCtorParam("value", o => o.MapSource(s => s.Name));
+    }
+
+    public sealed class ConventionMemberModule : MappingModule
+    {
+        public ConventionMemberModule() => DefineMap<ConventionSource, Destination>()
+            .ForProperty(d => d.Value, o => o.MapWith(typeof(ConventionResolver)));
+    }
+
+    public sealed class MissingMemberModule : MappingModule
+    {
+        public MissingMemberModule() => DefineMap<EmptySource, Destination>()
+            .ForProperty(d => d.Value, o => o.MapWith(typeof(NoMatchResolver)));
+    }
+
+    public sealed class DiModule : MappingModule
+    {
+        public DiModule() => DefineMap<DiSource, DiDestination>()
+            .ForProperty(d => d.Output, o => o.MapWith<DiResolver, string?>(s => s.Input));
+    }
+
+    public sealed class PropertyResolver : IPropertyResolver<ConventionSource, Destination, string?>
+    {
+        public string? Resolve(ConventionSource s, Destination d, ResolutionContext c) => s.Value;
     }
 
     [Fact]
@@ -79,5 +178,118 @@ public class MemberValueResolverTests
         var result = new MapEngine(new PathModule()).Map(new Source { Name = "new" }, existing);
         Assert.Same(existing, result);
         Assert.Equal("new:", result.Nested!.Value);
+    }
+
+    [Fact]
+    public void Multi_interface_resolver_selects_destination_member_interface()
+    {
+        var module = new MappingModuleForMulti();
+        var result = new MapEngine(module).Map<Destination>(new Source { Number = 12 });
+        Assert.Equal("text:12", result.Value);
+    }
+
+    public sealed class MappingModuleForMulti : MappingModule
+    {
+        public MappingModuleForMulti() => DefineMap<Source, Destination>()
+            .ForProperty(d => d.Value, o => o.MapWith<MultiResolver, int>(s => s.Number));
+    }
+
+    [Fact]
+    public void Value_type_dest_member_receives_existing_value()
+    {
+        var existing = new NumericDestination { Value = "old" };
+        var result = new MapEngine(new NumericModule()).Map(new NumericSource { Value = 7 }, existing);
+        Assert.Equal("7:old", result.Value);
+    }
+
+    [Fact]
+    public void Non_generic_map_with_uses_map_source_and_conventions_and_errors_without_source()
+    {
+        var configured = new MappingModuleForNamedSource();
+        Assert.Equal("named", new MapEngine(configured).Map<Destination>(new Source { Name = "named" }).Value);
+        Assert.Equal("[convention]", new MapEngine(new ConventionMemberModule()).Map<Destination>(new ConventionSource { Value = "convention" }).Value);
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new MapEngine(new MissingMemberModule()).Map<Destination>(new EmptySource()));
+    }
+
+    public sealed class MappingModuleForNamedSource : MappingModule
+    {
+        public MappingModuleForNamedSource() => DefineMap<Source, Destination>()
+            .ForProperty(d => d.Value, o => o.MapWith(typeof(StringMemberResolver)).MapSource(s => s.Name));
+    }
+
+    [Fact]
+    public void Assembly_scan_registers_member_resolver_and_injects_dependency()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<DiMarker>();
+        services.AddAutoMapSharp(typeof(DiModule));
+        using var provider = services.BuildServiceProvider();
+        var result = provider.GetRequiredService<IMapEngine>().Map<DiDestination>(new DiSource { Input = "di" });
+        Assert.Equal("di!", result.Output);
+    }
+
+    [Fact]
+    public void Constructor_backed_property_uses_resolver_unless_ctor_rule_shadows_it()
+    {
+        var source = new Source { Name = "ctor" };
+        Assert.Equal("resolved:ctor", new MapEngine(new CtorModule()).Map<CtorDestination>(source).Value);
+        Assert.Equal("ctor", new MapEngine(new CtorShadowModule()).Map<CtorDestination>(source).Value);
+    }
+
+    public sealed class CompositionModule : MappingModule
+    {
+        public CompositionModule() => DefineMap<Source, Destination>()
+            .ForProperty(d => d.Value, o => o.MapWith<PassThroughResolver, string?>(s => s.Name)
+                .PreCondition(s => s.Name != "skip")
+                .If((s, d, value) => value != "[reject]")
+                .Fallback("fallback")
+                .AddTransform(value => $"[{value}]"));
+    }
+
+    [Fact]
+    public void Resolver_composes_with_precondition_condition_fallback_and_transform()
+    {
+        var engine = new MapEngine(new CompositionModule());
+        Assert.Equal("[fallback]", engine.Map<Destination>(new Source()).Value);
+        Assert.Equal("old", engine.Map(new Source { Name = "skip" }, new Destination { Value = "old" }).Value);
+        Assert.Equal("old", engine.Map(new Source { Name = "reject" }, new Destination { Value = "old" }).Value);
+    }
+
+    [Fact]
+    public void Validation_tracks_explicit_and_convention_member_resolver_sources_only()
+    {
+        new MapEngine(new Module()).AssertConfigurationIsValid();
+        var explicitModule = new MappingModuleForValidation();
+        new MapEngine(explicitModule).AssertConfigurationIsValid();
+        new MapEngine(new ConventionMemberModule()).AssertConfigurationIsValid();
+        var propertyMap = new MappingModuleForPropertyValidation();
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new MapEngine(propertyMap).AssertConfigurationIsValid());
+    }
+
+    public sealed class MappingModuleForValidation : MappingModule
+    {
+        public MappingModuleForValidation() => DefineMap<Source, Destination>()
+            .ValidateMembers(MemberList.Source)
+            .ForSourceMember(s => s.Number, o => o.DoNotValidate())
+            .ForProperty(d => d.Value, o => o.MapWith<StringMemberResolver, string?>(s => s.Name));
+    }
+
+    public sealed class MappingModuleForPropertyValidation : MappingModule
+    {
+        public MappingModuleForPropertyValidation() => DefineMap<ConventionSource, Destination>()
+            .ValidateMembers(MemberList.Source)
+            .ForProperty(d => d.Value, o => o.MapWith(typeof(PropertyResolver)));
+    }
+
+    [Fact]
+    public void Projection_rejects_member_resolver_and_plan_falls_back_to_compiled()
+    {
+        var engine = new MapEngine(new Module());
+        var exception = Assert.Throws<AutoMapSharpConfigurationException>(() => new[] { new Source() }.AsQueryable().ProjectOnto<Destination>(engine).ToList());
+        Assert.Contains("resolver", exception.Message, StringComparison.OrdinalIgnoreCase);
+        var expectedKind = Environment.GetEnvironmentVariable("AUTOMAPSHARP_PREFER_INTERPRETATION") == "1"
+            ? MapPlanKind.Interpreted
+            : MapPlanKind.Compiled;
+        Assert.Equal(expectedKind, engine.GetPlanInfo(typeof(Source), typeof(Destination)).Kind);
     }
 }

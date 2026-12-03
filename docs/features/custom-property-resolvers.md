@@ -85,5 +85,6 @@ The engine creates `OrderTaxResolver` from the current scope for each map, so it
 | :--- | :--- | :--- |
 | `IValueResolver<TSource, TDestination, TDestMember>` | `IPropertyResolver<TSource, TDestination, TDestMember>` | Drop-in equivalent signature |
 | `.ForMember(d => d.Tax, opt => opt.MapFrom<TaxResolver>())` | `.ForProperty(d => d.Tax, opt => opt.MapWith<TaxResolver>())` | Strongly typed and validated |
+| `IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>` / `.MapFrom<MyResolver, TSourceMember>(s => s.Prop)` | `IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>` / `.MapWith<MyResolver, TSourceMember>(s => s.Prop)` | The two-type-argument resolver form must be migrated manually; `AutoMapperMigrator` diagnostic `AMSMIG005` only rewrites zero-argument `.MapFrom<TResolver>()`. |
 | Resolvers registered in DI | Resolvers registered in DI (`AddTransient`) | Exact same DI registration pattern |
 | `ResolutionContext.Items` | `ResolutionContext.Items` | Supported for cross-operation state passing |

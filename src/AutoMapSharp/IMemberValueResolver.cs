@@ -1,5 +1,3 @@
-using System;
-
 namespace AutoMapSharp;
 
 /// <summary>Resolves a destination member using the source, destination, source member, and current destination member.</summary>
