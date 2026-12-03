@@ -43,8 +43,15 @@ public class BillingModule : MappingModule
 }
 ```
 
-Module hooks run first, then global hooks, so a global hook sees and can override what a module hook did. Within one
-scope, hooks run in the order they were registered.
+For each map, hooks run in this order:
+
+1. Module `ForAllMaps` hooks, then global `ForAllMaps` hooks.
+2. Module `ForAllPropertyMaps` hooks, then global `ForAllPropertyMaps` hooks.
+
+All `ForAllMaps` hooks run before any `ForAllPropertyMaps` hook, whatever order they were registered in, so a property
+hook sees, and can override, a `ForProperty` rule that a `ForAllMaps` hook set. Within one kind, module hooks run before
+global hooks, so a global hook sees and can override what a module hook did. Registration order applies only among
+hooks of the same kind and scope.
 
 ## When hooks run
 
@@ -53,10 +60,14 @@ merged. Open generic maps are closed on first use, and the hooks run for each cl
 Hooks never run again after a map is published, so the configuration stays immutable and plan compilation in
 `MapEngine` is thread-safe.
 
-* A derived map that uses `IncludeBase` gets each `ForAllMaps` callback once, not once from the base map and again for itself.
+* A derived map that uses `IncludeBase` gets each `ForAllMaps` callback once, not once from the base map and again for
+  itself. This also holds when the base pair exists only as a closed open generic map.
+* For each closed open generic pair, hooks run once, even when several threads look the pair up for the first time together.
 * A change a hook makes to one map's member rule never changes the base map or the module's own definition.
 * Maps created with `ReverseMap()` receive the hooks too. `TypeMappingDescriptor.IsReverseMap` tells them apart.
 * Calling `ReverseMap()` inside `ForAllMaps` throws `AutoMapSharpConfigurationException`, because no new maps can be registered at that point.
+* Calling `IncludeBase(...)` inside `ForAllMaps` has no effect, because base maps are merged before hooks run. `Include(...)`
+  does take effect, because derived pairs are read when mapping.
 * Template-level `BeforeMap`/`AfterMap` on an open generic map are not carried to its closed maps; hooks are.
 
 ## `ForAllMaps`

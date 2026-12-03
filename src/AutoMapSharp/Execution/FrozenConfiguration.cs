@@ -116,7 +116,25 @@ internal sealed class FrozenConfiguration
             return null;
         }
 
-        return _closedGenerics.GetOrAdd((source, destination), key => CloseTemplate(key.Source, key.Destination));
+        var key = (source, destination);
+        if (_closedGenerics.TryGetValue(key, out var closed))
+        {
+            return closed;
+        }
+
+        // One thread closes each pair: the cache is checked again under the lock, so concurrent first lookups
+        // build the effective map and run its hooks once. A failed close is not cached.
+        lock (_closeLock)
+        {
+            if (_closedGenerics.TryGetValue(key, out closed))
+            {
+                return closed;
+            }
+
+            closed = CloseTemplate(source, destination);
+            _closedGenerics[key] = closed;
+            return closed;
+        }
     }
 
     public bool Contains(Type source, Type destination) => Find(source, destination) != null;
@@ -145,12 +163,10 @@ internal sealed class FrozenConfiguration
             closed.Rules[rule.Key] = rule.Value;
         }
 
-        lock (_closeLock)
-        {
-            var effective = BuildEffective(closed, new HashSet<(Type, Type)>());
-            ApplyHooks(effective);
-            return effective;
-        }
+        // Called under _closeLock by Find.
+        var effective = BuildEffective(closed, new HashSet<(Type, Type)>());
+        ApplyHooks(effective);
+        return effective;
     }
 
     private static bool Matches(Type pattern, Type candidate) =>
@@ -244,8 +260,13 @@ internal sealed class FrozenConfiguration
             foreach (var rule in baseMap.Rules) effective.Rules[rule.Key] = rule.Value.Clone();
             foreach (var rule in baseMap.CtorRules) effective.CtorRules[rule.Key] = rule.Value;
             effective.Paths.AddRange(baseMap.Paths.Where(p => !p.IsImplicit));
-            effective.BeforeActions.AddRange(baseMap.BeforeActions);
-            effective.AfterActions.AddRange(baseMap.AfterActions);
+            // A base that exists only as a closed open generic map has no BeforeMap/AfterMap of its own (CloseTemplate does
+            // not carry the template's), so its actions all come from hooks that this map's own hook pass adds again.
+            if (_defined.ContainsKey(baseKey))
+            {
+                effective.BeforeActions.AddRange(baseMap.BeforeActions);
+                effective.AfterActions.AddRange(baseMap.AfterActions);
+            }
             effective.MaxDepth ??= baseMap.MaxDepth;
             effective.PreserveReferences |= baseMap.PreserveReferences;
         }
@@ -343,12 +364,15 @@ internal sealed class FrozenConfiguration
             effective.Rules.TryGetValue(member.Name, out var rule);
             rule ??= new PropertyRule(member);
 
+            var matched = false;
             foreach (var (condition, configure) in hooks)
             {
                 if (!condition(rule)) continue;
-                effective.Rules[member.Name] = rule;
+                matched = true;
                 configure(rule, new MemberOptions(rule));
             }
+
+            if (matched) effective.Rules[member.Name] = rule;
         }
     }
 

@@ -605,6 +605,91 @@ public class GlobalHooksTests
         Assert.Single(closed.AfterMapActions);
     }
 
+    public class WidgetBase<T> { public T Value { get; set; } = default!; }
+    public class WidgetDtoBase<T> { public T Value { get; set; } = default!; }
+    public class RedWidget : WidgetBase<int> { public string? Color { get; set; } }
+    public class RedWidgetDto : WidgetDtoBase<int> { public string? Color { get; set; } }
+
+    public class WidgetModule : MappingModule
+    {
+        public WidgetModule()
+        {
+            DefineMap(typeof(WidgetBase<>), typeof(WidgetDtoBase<>));
+            DefineMap(typeof(RedWidget), typeof(RedWidgetDto)).IncludeBase(typeof(WidgetBase<int>), typeof(WidgetDtoBase<int>));
+        }
+    }
+
+    [Fact]
+    public void IncludeBase_OnClosedGenericBase_DoesNotDuplicateForAllMapsCallbacks()
+    {
+        var before = 0;
+        var after = 0;
+        var engine = new MapEngine(cfg =>
+        {
+            cfg.AddModule<WidgetModule>();
+            cfg.ForAllMaps((_, d) => d
+                .BeforeMap((s, dest) => Interlocked.Increment(ref before))
+                .AfterMap((s, dest) => Interlocked.Increment(ref after)));
+        });
+
+        var derived = engine.FindDescriptor(typeof(RedWidget), typeof(RedWidgetDto))!;
+        Assert.Single(derived.BeforeMapActions);
+        Assert.Single(derived.AfterMapActions);
+
+        var dto = engine.Map<RedWidget, RedWidgetDto>(new RedWidget { Value = 7, Color = "red" });
+        Assert.Equal(7, dto.Value);
+        Assert.Equal("red", dto.Color);
+        Assert.Equal(1, before);
+        Assert.Equal(1, after);
+
+        var closedBase = engine.FindDescriptor(typeof(WidgetBase<int>), typeof(WidgetDtoBase<int>))!;
+        Assert.Single(closedBase.BeforeMapActions);
+        engine.Map<WidgetBase<int>, WidgetDtoBase<int>>(new WidgetBase<int> { Value = 1 });
+        Assert.Equal(2, before);
+        Assert.Equal(2, after);
+    }
+
+    [Fact]
+    public void IncludeBase_OnConcreteBase_StillInheritsExplicitCallbacks()
+    {
+        var baseCalls = 0;
+        var engine = new MapEngine(cfg =>
+        {
+            cfg.DefineMap<Shape, ShapeDto>().BeforeMap((s, d) => Interlocked.Increment(ref baseCalls));
+            cfg.DefineMap<Circle, CircleDto>().IncludeBase<Shape, ShapeDto>();
+        });
+
+        engine.Map<Circle, CircleDto>(new Circle());
+        Assert.Equal(1, baseCalls);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstLookupOfClosedGeneric_RunsHooksOnce()
+    {
+        for (int round = 0; round < 20; round++)
+        {
+            var hookRuns = 0;
+            var engine = new MapEngine(cfg =>
+            {
+                cfg.AddModule<BoxModule>();
+                cfg.ForAllMaps((map, _) =>
+                {
+                    if (map.SourceType == typeof(Box<Guid>)) Interlocked.Increment(ref hookRuns);
+                });
+            });
+
+            using var barrier = new Barrier(8);
+            var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+            {
+                barrier.SignalAndWait();
+                return engine.FindDescriptor(typeof(Box<Guid>), typeof(BoxDto<Guid>));
+            })));
+
+            Assert.Equal(1, hookRuns);
+            Assert.All(results, r => Assert.Same(results[0], r));
+        }
+    }
+
     // ---------- Thread-safe compilation ----------
 
     [Fact]
