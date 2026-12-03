@@ -2,7 +2,12 @@
 
 By default AutoMapSharp maps destination members in declaration order. When one member's mapping reads another destination member (a resolver that reads `destination.Total`, an `If((src, dest) => ...)` condition, or a `UseDestinationValue()` check), that order matters.
 
-`SetMappingOrder(int)` sets the order explicitly. It works the same way as AutoMapper's `SetMappingOrder`.
+`SetMappingOrder(int)` sets the order explicitly, like AutoMapper's `SetMappingOrder`, with one difference in how unordered members are placed:
+
+- **AutoMapSharp:** members without `SetMappingOrder` have order `0`. A negative value runs before them and a positive value runs after them.
+- **AutoMapper:** the order is an `int?` and members without one are `null`, which sorts before every value. So every unordered member runs first, and only then the explicitly ordered members, in ascending order, even negative ones.
+
+For example, with members `A` (unordered), `B` (`1`), `C` (unordered), `D` (`-5`) and `E` (`5`), AutoMapSharp runs `D, A, C, B, E`, while AutoMapper runs `A, C, D, B, E`. When you migrate a map that mixes ordered and unordered members, give every member that must run before the unordered ones a negative order, or order every member that the sequence depends on.
 
 ---
 

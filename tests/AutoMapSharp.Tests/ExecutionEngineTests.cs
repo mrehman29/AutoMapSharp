@@ -567,4 +567,32 @@ public class ExecutionEngineTests
 
         Assert.NotEqual(AutoMapSharp.Generated.MapPlanKind.Generated, info.Kind);
     }
+
+    public class PlainOrderSource { public int Id { get; set; } public string Name { get; set; } = ""; }
+    public class PlainOrderTarget { public int Id { get; set; } public string Name { get; set; } = ""; }
+
+    // The only option on this plain convention map is SetMappingOrder, so the generator must refuse it because of that option.
+    public class PlainSetMappingOrderModule : MappingModule
+    {
+        public PlainSetMappingOrderModule()
+        {
+            DefineMap<PlainOrderSource, PlainOrderTarget>().ForProperty(d => d.Name, o => o.SetMappingOrder(1));
+        }
+    }
+
+    [Fact]
+    public void SetMappingOrder_AloneOnConventionMap_IsNotGenerated()
+    {
+        var engine = new MapEngine(new PlainSetMappingOrderModule());
+
+        var info = engine.GetPlanInfo(typeof(PlainOrderSource), typeof(PlainOrderTarget));
+        var target = engine.Map<PlainOrderSource, PlainOrderTarget>(new PlainOrderSource { Id = 9, Name = "Nine" });
+
+        var generatedDisabled = string.Equals(Environment.GetEnvironmentVariable("AUTOMAPSHARP_DISABLE_GENERATED"), "1", StringComparison.Ordinal);
+
+        Assert.NotEqual(AutoMapSharp.Generated.MapPlanKind.Generated, info.Kind);
+        Assert.Contains(generatedDisabled ? "disabled" : "did not emit", info.Reason);
+        Assert.Equal(9, target.Id);
+        Assert.Equal("Nine", target.Name);
+    }
 }
