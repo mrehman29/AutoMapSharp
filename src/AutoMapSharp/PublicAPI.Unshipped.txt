@@ -1,3 +1,21 @@
 #nullable enable
+AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.AllowNullCollections(bool allow = true) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeMembers(params System.Linq.Expressions.Expression<System.Func<TSource, object?>!>![]! memberExpressions) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
+AutoMapSharp.Configuration.IMemberOptions.DoNotUseDestinationValue() -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.Fallback(object? fallbackValue) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, object?, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, object?, object?, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.PreCondition(System.Func<object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.PreCondition(System.Func<object!, object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.UseDestinationValue() -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedMembers.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Reflection.MemberInfo!>!>!
+AutoMapSharp.IMappingConfigurationBuilder.ForAllMaps(System.Action<AutoMapSharp.Configuration.TypeMappingDescriptor!, AutoMapSharp.Configuration.IMappingDefinition!>! configuration) -> AutoMapSharp.IMappingConfigurationBuilder!
+AutoMapSharp.IMappingConfigurationBuilder.ForAllPropertyMaps(System.Func<AutoMapSharp.Configuration.PropertyRule!, bool>! condition, System.Action<AutoMapSharp.Configuration.PropertyRule!, AutoMapSharp.Configuration.IMemberOptions!>! configuration) -> AutoMapSharp.IMappingConfigurationBuilder!
+AutoMapSharp.MappingModule.ForAllMaps(System.Action<AutoMapSharp.Configuration.TypeMappingDescriptor!, AutoMapSharp.Configuration.IMappingDefinition!>! configuration) -> void
+AutoMapSharp.MappingModule.ForAllPropertyMaps(System.Func<AutoMapSharp.Configuration.PropertyRule!, bool>! condition, System.Action<AutoMapSharp.Configuration.PropertyRule!, AutoMapSharp.Configuration.IMemberOptions!>! configuration) -> void

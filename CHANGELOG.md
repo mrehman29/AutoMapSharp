@@ -13,6 +13,7 @@ The first stable release of AutoMapSharp. This section is finalized when the rel
 - **Diagnostics frozen.** AMS001 to AMS003 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
 - **XML documentation.** Every public type and member is documented, and a missing comment now fails the build.
 - **`IncludeMembers`.** `DefineMap<S, D>().IncludeMembers(s => s.Child, ...)` inlines the members of child objects onto the destination, in compiled, interpreted and generated maps, projections, validation and the AMS001/AMS002 analyzers ([#13](https://github.com/mrehman29/AutoMapSharp/issues/13)).
+- **`ForAllMaps` and `ForAllPropertyMaps`.** Global hooks on `IMappingConfigurationBuilder` and module-scoped hooks on `MappingModule` apply cross-cutting configuration to every map or to the destination members a predicate selects. `IMappingDefinition` gains `AllowNullCollections`, `BeforeMap` and `AfterMap`, and `IMemberOptions` gains `If`, `PreCondition`, `Fallback`, `UseDestinationValue` and `DoNotUseDestinationValue`. See [Global hooks](docs/features/global-hooks.md) ([#14](https://github.com/mrehman29/AutoMapSharp/issues/14)).
 
 ## 1.0.0-preview.1
 

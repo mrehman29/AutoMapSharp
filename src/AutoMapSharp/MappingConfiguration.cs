@@ -67,6 +67,16 @@ public interface IMappingConfigurationBuilder
     /// Recognizes source member suffixes for the inline maps.
     /// </summary>
     IMappingConfigurationBuilder RecognizeSuffixes(params string[] suffixes);
+
+    /// <summary>
+    /// Applies configuration to every map registered across all modules in this configuration.
+    /// </summary>
+    IMappingConfigurationBuilder ForAllMaps(Action<TypeMappingDescriptor, IMappingDefinition> configuration);
+
+    /// <summary>
+    /// Applies configuration to every property rule matching <paramref name="condition"/> across all modules in this configuration.
+    /// </summary>
+    IMappingConfigurationBuilder ForAllPropertyMaps(Func<PropertyRule, bool> condition, Action<PropertyRule, IMemberOptions> configuration);
 }
 
 /// <summary>
@@ -141,6 +151,22 @@ public sealed class MappingConfiguration
 internal sealed class InlineMappingModule : MappingModule, IMappingConfigurationBuilder
 {
     internal List<MappingModule> AddedModules { get; } = new();
+    internal List<Action<TypeMappingDescriptor, IMappingDefinition>> GlobalForAllMaps { get; } = new();
+    internal List<(Func<PropertyRule, bool> Condition, Action<PropertyRule, IMemberOptions> Configuration)> GlobalForAllPropertyMaps { get; } = new();
+
+    public new IMappingConfigurationBuilder ForAllMaps(Action<TypeMappingDescriptor, IMappingDefinition> configuration)
+    {
+        GlobalForAllMaps.Add(configuration ?? throw new ArgumentNullException(nameof(configuration)));
+        return this;
+    }
+
+    public new IMappingConfigurationBuilder ForAllPropertyMaps(Func<PropertyRule, bool> condition, Action<PropertyRule, IMemberOptions> configuration)
+    {
+        if (condition == null) throw new ArgumentNullException(nameof(condition));
+        if (configuration == null) throw new ArgumentNullException(nameof(configuration));
+        GlobalForAllPropertyMaps.Add((condition, configuration));
+        return this;
+    }
 
     IMappingDefinition<TSource, TDestination> IMappingConfigurationBuilder.DefineMap<TSource, TDestination>() => DefineMap<TSource, TDestination>();
 
