@@ -76,7 +76,7 @@ Status values:
 | DI | Resolver and converter scanning | Same | Supported | |
 | Ecosystem | `AutoMapper.Collection` | `AutoMapSharp.Collections` | Supported | [Collection merging](features/collection-merging.md) |
 | Ecosystem | `AutoMapper.Extensions.ExpressionMapping` | None | Not planned | |
-| Platform | Native AOT | Supported for generated maps | Partial | Maps the source generator emits run as a native binary, verified in CI. [Native AOT](features/native-aot-and-trimming.md). Extended coverage tracked in [#17](https://github.com/mrehman29/AutoMapSharp/issues/17). |
+| Platform | Native AOT | Supported for generated maps | Partial | Generated polymorphic hierarchies and typed dictionary members are covered; runtime-only maps remain unsupported. [Native AOT](features/native-aot-and-trimming.md). |
 | Tooling | None | Source generator for eligible maps | Supported | [Source generator](features/source-generator.md) |
 | Tooling | None | Roslyn analyzers AMS001 to AMS003 | Supported | Share name matching with the engine |
 | Tooling | None | Migration analyzer and CLI | Supported | [Migration guide](../MIGRATION_GUIDE.md) |
