@@ -1,1 +1,3 @@
 #nullable enable
+AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeMembers(params System.Linq.Expressions.Expression<System.Func<TSource, object?>!>![]! memberExpressions) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
+AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedMembers.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Reflection.MemberInfo!>!>!

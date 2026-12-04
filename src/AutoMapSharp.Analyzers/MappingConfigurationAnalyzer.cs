@@ -92,6 +92,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
         var destProps = GetWritableProperties(destinationType);
         var sourceProps = GetReadableProperties(sourceType);
+        var includedTypes = CollectIncludedMemberTypes(invocation, context.SemanticModel);
 
         foreach (var destProp in destProps)
         {
@@ -104,9 +105,39 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             // Same matching rules as the runtime engine.
             var matchingSourceType = FindMatchingSourceMemberType(sourceType, sourceProps, destProp.Name, conventions);
 
+            var flattened = matchingSourceType == null && CanFlatten(sourceProps, destProp.Name);
+
+            // IncludeMembers: the same matching on each included child, in order, after the source type itself.
+            // An argument that could not be read (null) may supply the member, so nothing is reported from there on.
+            var includedUnknown = false;
+            if (matchingSourceType == null && !flattened)
+            {
+                foreach (var childType in includedTypes)
+                {
+                    if (childType == null)
+                    {
+                        includedUnknown = true;
+                        break;
+                    }
+
+                    var childProps = GetReadableProperties(childType);
+                    matchingSourceType = FindMatchingSourceMemberType(childType, childProps, destProp.Name, conventions);
+                    if (matchingSourceType != null || CanFlatten(childProps, destProp.Name))
+                    {
+                        flattened = matchingSourceType == null;
+                        break;
+                    }
+                }
+            }
+
+            if (includedUnknown)
+            {
+                continue;
+            }
+
             if (matchingSourceType == null)
             {
-                if (CanFlatten(sourceProps, destProp.Name))
+                if (flattened)
                 {
                     continue;
                 }
@@ -500,6 +531,66 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             current = current.BaseType;
         }
         return list;
+    }
+
+    /// <summary>
+    /// The types of the members passed to <c>IncludeMembers</c> on this map, in matching order. An argument that could not be
+    /// read is kept in its position as null, so members it might supply are not reported.
+    /// </summary>
+    private static List<INamedTypeSymbol?> CollectIncludedMemberTypes(InvocationExpressionSyntax defineMap, SemanticModel model)
+    {
+        var types = new List<INamedTypeSymbol?>();
+        SyntaxNode current = defineMap;
+        while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
+        {
+            var name = access.Name.Identifier.ValueText;
+            if (name == "ReverseMap")
+            {
+                break;
+            }
+
+            if (name == "IncludeMembers")
+            {
+                foreach (var argument in call.ArgumentList.Arguments)
+                {
+                    var expression = argument.Expression;
+                    while (expression is ParenthesizedExpressionSyntax parenthesized)
+                    {
+                        expression = parenthesized.Expression;
+                    }
+
+                    var body = expression switch
+                    {
+                        SimpleLambdaExpressionSyntax simple => simple.Body as ExpressionSyntax,
+                        ParenthesizedLambdaExpressionSyntax paren => paren.Body as ExpressionSyntax,
+                        _ => null
+                    };
+
+                    while (body is CastExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+                    {
+                        body = body switch
+                        {
+                            CastExpressionSyntax cast => cast.Expression,
+                            ParenthesizedExpressionSyntax paren => paren.Expression,
+                            _ => ((PostfixUnaryExpressionSyntax)body).Operand
+                        };
+                    }
+
+                    if (body != null && model.SyntaxTree == body.SyntaxTree && model.GetTypeInfo(body).Type is INamedTypeSymbol type)
+                    {
+                        types.Add(type);
+                    }
+                    else
+                    {
+                        types.Add(null);
+                    }
+                }
+            }
+
+            current = call;
+        }
+
+        return types;
     }
 
     private static List<ChainedCall> CollectChainedCalls(InvocationExpressionSyntax top, InvocationExpressionSyntax root)

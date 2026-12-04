@@ -70,6 +70,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
         public INamedTypeSymbol Source { get; set; } = null!;
         public INamedTypeSymbol Destination { get; set; } = null!;
         public Dictionary<string, string> Rules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<List<ISymbol>> IncludedMembers { get; } = new();
         public List<(string Source, string Destination)> IncludeBases { get; } = new();
         public bool IncludeAllDerived { get; set; }
         public string? UnsupportedReason { get; set; }
@@ -138,7 +139,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 }
 
                 var info = new MapInfo { Invocation = invocation, Source = source, Destination = destination };
-                try { info.Rules = ReadChain(invocation); }
+                try { info.Rules = ReadChain(invocation, info.IncludedMembers); }
                 catch (NotGeneratable ex) { info.UnsupportedReason = ex.Message; }
                 ReadInheritanceCalls(info);
                 definitions.Add(key, info);
@@ -149,7 +150,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 try
                 {
                     var rules = ResolveEffectiveRules(info, definitions, new HashSet<string>(StringComparer.Ordinal));
-                    GenerateMap(info.Invocation, info.Source, info.Destination, rules);
+                    GenerateMap(info.Invocation, info.Source, info.Destination, rules, info.IncludedMembers);
                 }
                 catch (NotGeneratable ex)
                 {
@@ -206,10 +207,11 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             public StringBuilder Body { get; } = new();
             public int Counter;
             public Conventions Conventions { get; set; } = new();
+            public List<List<ISymbol>> IncludedMembers { get; set; } = new();
             public string Next(string prefix) => "__" + prefix + Counter++;
         }
 
-        private void GenerateMap(InvocationExpressionSyntax invocation, INamedTypeSymbol source, INamedTypeSymbol destination, Dictionary<string, string> rules)
+        private void GenerateMap(InvocationExpressionSyntax invocation, INamedTypeSymbol source, INamedTypeSymbol destination, Dictionary<string, string> rules, List<List<ISymbol>> includedMembers)
         {
             RequireAccessible(source);
             RequireAccessible(destination);
@@ -242,6 +244,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
 
             var map = new MapState();
             map.Conventions = ReadConventions(invocation);
+            map.IncludedMembers = includedMembers;
 
             foreach (var member in DestinationMembers(destination))
             {
@@ -436,7 +439,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 return;
             }
 
-            var path = FindSource(source, member.Name, map.Conventions);
+            var path = FindSource(source, member.Name, map.Conventions, map.IncludedMembers);
             map.Members.Add(member.Name + "=>" + string.Join(".", path.Select(p => p.Name)));
             if (path.Count == 0)
             {
@@ -465,10 +468,10 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
         private static readonly HashSet<string> AllowedCalls = new()
         {
             "DefineMap", "ForProperty", "MaxDepth", "PreserveReferences", "AllowNullCollections", "ValidateMembers", "ForSourceMember",
-            "Include", "IncludeBase", "IncludeAllDerived"
+            "Include", "IncludeBase", "IncludeAllDerived", "IncludeMembers"
         };
 
-        private static Dictionary<string, string> ReadChain(InvocationExpressionSyntax defineMap)
+        private Dictionary<string, string> ReadChain(InvocationExpressionSyntax defineMap, List<List<ISymbol>> includedMembers)
         {
             var rules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             SyntaxNode current = defineMap;
@@ -493,11 +496,83 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                         rules[member] = option == "Skip" ? "skip" : "value";
                     }
                 }
+                else if (name == "IncludeMembers")
+                {
+                    ReadIncludeMembers(call, includedMembers);
+                }
 
                 current = call;
             }
 
             return rules;
+        }
+
+        private void ReadIncludeMembers(InvocationExpressionSyntax call, List<List<ISymbol>> includedMembers)
+        {
+            var model = _compilation.GetSemanticModel(call.SyntaxTree);
+            if (call.ArgumentList.Arguments.Count == 0)
+            {
+                throw new NotGeneratable("an IncludeMembers expression could not be read");
+            }
+
+            foreach (var argument in call.ArgumentList.Arguments)
+            {
+                var (parameter, body) = argument.Expression switch
+                {
+                    SimpleLambdaExpressionSyntax simple => (simple.Parameter.Identifier.Text, simple.Body as ExpressionSyntax),
+                    ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 1 } paren => (paren.ParameterList.Parameters[0].Identifier.Text, paren.Body as ExpressionSyntax),
+                    _ => (null, null)
+                };
+
+                while (body is CastExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+                {
+                    // Only a cast to object keeps the member's meaning; the runtime rejects any other conversion.
+                    if (body is CastExpressionSyntax objectCast && model.GetTypeInfo(objectCast.Type).Type?.SpecialType != SpecialType.System_Object)
+                    {
+                        throw new NotGeneratable("an IncludeMembers expression could not be read");
+                    }
+
+                    body = body switch
+                    {
+                        CastExpressionSyntax cast => cast.Expression,
+                        ParenthesizedExpressionSyntax paren => paren.Expression,
+                        _ => ((PostfixUnaryExpressionSyntax)body).Operand
+                    };
+                }
+
+                var chain = new List<ISymbol>();
+                while (body is MemberAccessExpressionSyntax access)
+                {
+                    var symbol = model.GetSymbolInfo(access).Symbol;
+                    if (symbol is not (IPropertySymbol { IsStatic: false, IsIndexer: false, DeclaredAccessibility: Accessibility.Public, GetMethod.DeclaredAccessibility: Accessibility.Public }
+                        or IFieldSymbol { IsStatic: false, IsConst: false, DeclaredAccessibility: Accessibility.Public }))
+                    {
+                        throw new NotGeneratable("an IncludeMembers expression could not be read");
+                    }
+
+                    chain.Insert(0, symbol);
+                    body = access.Expression;
+                    while (body is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+                    {
+                        body = postfix.Operand;
+                    }
+                }
+
+                if (parameter == null || chain.Count == 0 || body is not IdentifierNameSyntax root || root.Identifier.Text != parameter)
+                {
+                    throw new NotGeneratable("an IncludeMembers expression could not be read");
+                }
+
+                foreach (var symbol in chain)
+                {
+                    RequireAccessible(MemberType(symbol));
+                }
+
+                if (!includedMembers.Any(existing => existing.SequenceEqual(chain, SymbolEqualityComparer.Default)))
+                {
+                    includedMembers.Add(chain);
+                }
+            }
         }
 
         private static (string Member, string Option) ReadForProperty(InvocationExpressionSyntax call)
@@ -626,7 +701,28 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             return properties.Concat(fields).ToList();
         }
 
-        private static List<ISymbol> FindSource(ITypeSymbol source, string destinationName, Conventions conventions)
+        private static List<ISymbol> FindSource(ITypeSymbol source, string destinationName, Conventions conventions, List<List<ISymbol>> includedMembers)
+        {
+            var direct = FindDirectOrFlattened(source, destinationName, conventions);
+            if (direct.Count > 0)
+            {
+                return direct;
+            }
+
+            // IncludeMembers: the same matching on each included child, in order, read through the child member chain.
+            foreach (var chain in includedMembers)
+            {
+                var childPath = FindDirectOrFlattened(MemberType(chain[chain.Count - 1]), destinationName, conventions);
+                if (childPath.Count > 0)
+                {
+                    return chain.Concat(childPath).ToList();
+                }
+            }
+
+            return new List<ISymbol>();
+        }
+
+        private static List<ISymbol> FindDirectOrFlattened(ITypeSymbol source, string destinationName, Conventions conventions)
         {
             var members = SourceMembers(source);
             string Replace(string name)
@@ -667,7 +763,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 foreach (var member in current.GetMembers())
                 {
                     if (member.IsStatic || member.DeclaredAccessibility != Accessibility.Public) continue;
-                    if (member is IPropertySymbol { IsIndexer: false, GetMethod: not null } property)
+                    if (member is IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public } property)
                     {
                         candidates.Add((property.Name, property));
                     }
@@ -721,14 +817,17 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             }
 
             var type = MemberType(path[index]);
-            if (type.IsValueType)
+            var nullable = UnderlyingNullable(type) != null;
+            if (type.IsValueType && !nullable)
             {
                 return Read("(" + access + ")", path, index + 1, map);
             }
 
+            // For Nullable<T> the pattern variable is a T, so it is converted back before the next step reads it.
             var variable = map.Next("p");
+            var next = nullable ? "((" + type.ToDisplayString(TypeFormat) + ")" + variable + ")" : variable;
             var finalType = MemberType(path[path.Count - 1]).ToDisplayString(TypeFormat);
-            return "(" + access + " is { } " + variable + " ? " + Read(variable, path, index + 1, map) + " : default(" + finalType + "))";
+            return "(" + access + " is { } " + variable + " ? " + Read(next, path, index + 1, map) + " : default(" + finalType + "))";
         }
 
         private string Convert(string value, ITypeSymbol from, ITypeSymbol to, string? existing, string context, MapState map)
