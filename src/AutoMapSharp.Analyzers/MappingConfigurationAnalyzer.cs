@@ -145,6 +145,11 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                 {
                     foreach (var parameter in constructor.Parameters)
                     {
+                        var configuredParameter = chainedCalls.FirstOrDefault(c => c.MethodName == "ForCtorParam" &&
+                            string.Equals(c.DestinationPropertyName, parameter.Name, StringComparison.OrdinalIgnoreCase));
+                        if (configuredParameter?.UsesUseValue == true || configuredParameter?.UsesMapSource == true)
+                            continue;
+
                         var matching = sourceProps.FirstOrDefault(s => string.Equals(s.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
                         if (matching != null) consumedSource.Add(matching.Name);
                         else
@@ -221,6 +226,11 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             if (sourceMatch.Name != null) consumedSource.Add(sourceMatch.Name);
             if (sourceMatch.Type == null)
             {
+                if (CanFlatten(sourceProps, destField.Name, out var flattenRoot))
+                {
+                    if (validateSource) consumedSource.Add(flattenRoot!);
+                    continue;
+                }
                 if (!validateDestination) continue;
                 var properties = ImmutableDictionary.CreateRange(new[] { new KeyValuePair<string, string?>("PropertyName", destField.Name) });
                 context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnmappedDestinationProperty, invocation.GetLocation(), properties,
@@ -679,6 +689,14 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     call.SourceMemberName = ExtractPropertyName(current.ArgumentList.Arguments[0].Expression);
                     call.HasDoNotValidate = current.ArgumentList.Arguments.Count > 1 && current.ArgumentList.Arguments[1].Expression.ToString().IndexOf("DoNotValidate", StringComparison.Ordinal) >= 0;
                 }
+                if (methodName == "ForCtorParam" && current.ArgumentList.Arguments.Count > 1)
+                {
+                    var options = current.ArgumentList.Arguments[1].Expression;
+                    call.UsesUseValue = options.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                        .Any(i => i.Expression is MemberAccessExpressionSyntax member && member.Name.Identifier.ValueText == "UseValue");
+                    call.UsesMapSource = options.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                        .Any(i => i.Expression is MemberAccessExpressionSyntax member && member.Name.Identifier.ValueText == "MapSource");
+                }
                 if (methodName is "ForProperty" or "ForPath" or "ForCtorParam")
                     call.SourceMemberNames.AddRange(current.ArgumentList.Arguments.SelectMany(a => ExtractSourceNames(a.Expression)));
                 calls.Add(call);
@@ -777,6 +795,8 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         public int? MemberListValue { get; set; }
         public string? SourceMemberName { get; set; }
         public bool HasDoNotValidate { get; set; }
+        public bool UsesUseValue { get; set; }
+        public bool UsesMapSource { get; set; }
         public ITypeSymbol? BaseSourceType { get; set; }
         public ITypeSymbol? BaseDestinationType { get; set; }
         public List<string> SourceMemberNames { get; } = new();

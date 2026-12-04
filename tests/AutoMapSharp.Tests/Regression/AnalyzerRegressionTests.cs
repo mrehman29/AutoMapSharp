@@ -22,7 +22,7 @@ namespace AutoMapSharp.Tests.Regression;
 /// </summary>
 public class AnalyzerRegressionTests
 {
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string code)
+    private static CSharpCompilation CreateCompilation(string code)
     {
         var references = new List<MetadataReference>
         {
@@ -33,10 +33,13 @@ public class AnalyzerRegressionTests
             MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
         };
 
-        var compilation = CSharpCompilation.Create("F27", new[] { CSharpSyntaxTree.ParseText(code) }, references,
+        return CSharpCompilation.Create("F27", new[] { CSharpSyntaxTree.ParseText(code) }, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
 
-        return await compilation
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string code)
+    {
+        return await CreateCompilation(code)
             .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new MappingConfigurationAnalyzer()))
             .GetAnalyzerDiagnosticsAsync(CancellationToken.None);
     }
@@ -96,13 +99,54 @@ public class M : MappingModule { public M(){
     public async Task AMS004_FlatteningConsumesExactRootDespitePrefixCollision()
     {
         const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
-public class Details { public string Name {get;set;} = ""; }
+public class Details { public string Name {get;set;} = """"; }
 public class S { public int Order {get;set;} public Details OrderDetails {get;set;} = new(); }
-public class D { public string OrderDetailsName {get;set;} = ""; }
+public class D { public string OrderDetailsName {get;set;} = """"; }
  public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        var compilationErrors = CreateCompilation(code).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Empty(compilationErrors);
         var diagnostics = await AnalyzeAsync(code);
         Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("OrderDetails"));
         Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Order'"));
+    }
+
+    [Fact]
+    public async Task AMS004_ForCtorParamUseValueDoesNotConsumeSameNamedSourceMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} public int Extra {get;set;} }
+public class D { public D(string text) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(""text"", o=>o.UseValue(""fixed"")); } }";
+        Assert.Empty(CreateCompilation(code).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Text"));
+    }
+
+    [Fact]
+    public async Task AMS004_ForCtorParamMapSourceDoesNotConsumeSameNamedSourceMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} public string Other {get;set;} }
+public class D { public D(string text) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(""text"", o=>o.MapSource(s=>s.Other)); } }";
+        Assert.Empty(CreateCompilation(code).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Text"));
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Other"));
+    }
+
+    [Fact]
+    public async Task AMS001AndAMS004_DestinationFieldCanFlattenSourceProperty()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class Customer { public string Name {get;set;} = """"; }
+public class S { public Customer Customer {get;set;} = new(); }
+public class D { public string CustomerName; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        Assert.Empty(CreateCompilation(code).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS001");
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Customer"));
     }
 
     [Fact]
