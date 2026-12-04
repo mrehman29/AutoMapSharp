@@ -147,6 +147,7 @@ public sealed class TypeMappingDescriptor
     internal readonly List<(Type BaseSource, Type BaseDestination)> BaseTypes = new();
     internal readonly HashSet<string> UnvalidatedSourceMemberNames = new(StringComparer.OrdinalIgnoreCase);
     internal readonly List<Type> ExtensionTypes = new();
+    internal readonly List<IReadOnlyList<MemberInfo>> IncludedMemberChains = new();
 
     /// <summary>The source type of the map.</summary>
     public Type SourceType { get; }
@@ -189,6 +190,9 @@ public sealed class TypeMappingDescriptor
     public MemberList MemberListToValidate { get; internal set; } = MemberList.Destination;
     /// <summary>Source members excluded from validation when <see cref="MemberListToValidate"/> is <see cref="MemberList.Source"/>.</summary>
     public IReadOnlyCollection<string> UnvalidatedSourceMembers => UnvalidatedSourceMemberNames;
+
+    /// <summary>Member chains on the source type whose members are inlined onto the destination, set with <c>IncludeMembers</c>.</summary>
+    public IReadOnlyList<IReadOnlyList<MemberInfo>> IncludedMembers => IncludedMemberChains;
 
     /// <summary>Prefixes stripped from source member names when matching by convention.</summary>
     public IReadOnlyList<string> RecognizedPrefixes => Prefixes;

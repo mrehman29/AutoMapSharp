@@ -314,4 +314,11 @@ public interface IMappingDefinition<TSource, TDestination>
     /// Configures a source member, for example to exclude it from <see cref="MemberList.Source"/> validation.
     /// </summary>
     IMappingDefinition<TSource, TDestination> ForSourceMember<TMember>(Expression<Func<TSource, TMember>> sourceMember, Action<ISourceMemberOptions> options);
+
+    /// <summary>
+    /// Inlines members from the specified child source objects so they can map directly onto destination members,
+    /// for example <c>IncludeMembers(s =&gt; s.Customer, s =&gt; s.Address)</c>. Members of <typeparamref name="TSource"/>
+    /// win over included members, and earlier included members win over later ones. A null child yields default values.
+    /// </summary>
+    IMappingDefinition<TSource, TDestination> IncludeMembers(params Expression<Func<TSource, object?>>[] memberExpressions);
 }
