@@ -76,6 +76,18 @@ public class TaxResolver : IValueResolver<OrderEntity, OrderDto, decimal>
                 FixedCodeExample = @"DefineMap<Employee, EmployeeDto>()
     .MaxDepth(3)
     .PreserveReferences();"
+            },
+            new()
+            {
+                Id = "AMS004",
+                Title = "Unmapped Source Member",
+                Severity = "Warning",
+                Category = "Usage",
+                Description = "Triggered when a source member is unused with MemberList.Source validation.",
+                BadCodeExample = @"DefineMap<User, UserDto>().ValidateMembers(MemberList.Source); // User.LegacyCode is unused",
+                FixedCodeExample = @"DefineMap<User, UserDto>()
+    .ValidateMembers(MemberList.Source)
+    .ForSourceMember(src => src.LegacyCode, opt => opt.DoNotValidate());"
             }
         };
 

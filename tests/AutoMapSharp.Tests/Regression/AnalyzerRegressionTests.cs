@@ -9,6 +9,8 @@ using AutoMapSharp.Analyzers;
 using AutoMapSharp.MigrationAnalyzer;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
@@ -36,6 +38,31 @@ public class AnalyzerRegressionTests
         return await compilation
             .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new MappingConfigurationAnalyzer()))
             .GetAnalyzerDiagnosticsAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AMS004_CodeFixAddsForSourceMemberExclusion()
+    {
+        const string code = "using AutoMapSharp; using AutoMapSharp.Configuration; public class S { public int Used {get;set;} public int Extra {get;set;} } public class D { public int Used {get;set;} } public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        using var workspace = new Microsoft.CodeAnalysis.AdhocWorkspace();
+        var project = workspace.CurrentSolution.AddProject("Fix", "Fix", LanguageNames.CSharp)
+            .WithParseOptions(new CSharpParseOptions(LanguageVersion.Latest))
+            .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .AddMetadataReference(MetadataReference.CreateFromFile(typeof(object).Assembly.Location))
+            .AddMetadataReference(MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location))
+            .AddMetadataReference(MetadataReference.CreateFromFile(typeof(MappingModule).Assembly.Location))
+            .AddMetadataReference(MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location));
+        var document = project.AddDocument("Test.cs", code);
+        var diagnostics = await AnalyzeAsync(code);
+        var diagnostic = Assert.Single(diagnostics.Where(d => d.Id == "AMS004"));
+        CodeAction? action = null;
+        var provider = new UnmappedPropertyCodeFixProvider();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => action = a, CancellationToken.None));
+        Assert.NotNull(action);
+        var operations = await action!.GetOperationsAsync(CancellationToken.None);
+        var changed = Assert.IsType<ApplyChangesOperation>(Assert.Single(operations));
+        var fixedText = (await changed.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
+        Assert.Contains(".ForSourceMember(src => src.Extra, opt => opt.DoNotValidate())", fixedText);
     }
 
     [Fact]
@@ -183,6 +210,7 @@ public class M : MappingModule
             (DiagnosticDescriptors.UnmappedDestinationProperty, "AMS001", "Usage", DiagnosticSeverity.Warning, analyzerDocs + "#ams001-unmapped-destination-property"),
             (DiagnosticDescriptors.IncompatiblePropertyTypes, "AMS002", "Usage", DiagnosticSeverity.Error, analyzerDocs + "#ams002-incompatible-property-types"),
             (DiagnosticDescriptors.PotentialCircularReference, "AMS003", "Design", DiagnosticSeverity.Warning, analyzerDocs + "#ams003-potential-circular-reference"),
+            (DiagnosticDescriptors.UnmappedSourceMember, "AMS004", "Usage", DiagnosticSeverity.Warning, analyzerDocs + "#ams004-unmapped-source-member"),
             (MigrationDiagnosticDescriptors.UsingAutoMapper, "AMSMIG001", "Migration", DiagnosticSeverity.Warning, migrationDocs),
             (MigrationDiagnosticDescriptors.InheritsProfile, "AMSMIG002", "Migration", DiagnosticSeverity.Warning, migrationDocs),
             (MigrationDiagnosticDescriptors.CreateMapUsage, "AMSMIG003", "Migration", DiagnosticSeverity.Warning, migrationDocs),

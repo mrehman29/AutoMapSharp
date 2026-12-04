@@ -17,7 +17,8 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         ImmutableArray.Create(
             DiagnosticDescriptors.UnmappedDestinationProperty,
             DiagnosticDescriptors.IncompatiblePropertyTypes,
-            DiagnosticDescriptors.PotentialCircularReference);
+            DiagnosticDescriptors.PotentialCircularReference,
+            DiagnosticDescriptors.UnmappedSourceMember);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -50,7 +51,24 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             topInvocation = parentInv;
         }
 
-        var chainedCalls = CollectChainedCalls(topInvocation, invocation);
+        var chainedCalls = CollectChainedCalls(topInvocation, invocation, context.SemanticModel);
+        var moduleClass = invocation.FirstAncestorOrSelf<ClassDeclarationSyntax>();
+        if (moduleClass != null)
+        {
+            foreach (var include in chainedCalls.Where(c => c.MethodName == "IncludeBase" && c.BaseSourceType != null && c.BaseDestinationType != null).ToArray())
+            {
+                foreach (var baseMap in moduleClass.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    var baseSymbol = context.SemanticModel.GetSymbolInfo(baseMap).Symbol as IMethodSymbol;
+                    if (baseSymbol?.Name != "DefineMap" || baseSymbol.TypeArguments.Length != 2 ||
+                        !SymbolEqualityComparer.Default.Equals(baseSymbol.TypeArguments[0], include.BaseSourceType) ||
+                        !SymbolEqualityComparer.Default.Equals(baseSymbol.TypeArguments[1], include.BaseDestinationType)) continue;
+                    var baseTop = baseMap;
+                    while (baseTop.Parent is MemberAccessExpressionSyntax baseAccess && baseAccess.Parent is InvocationExpressionSyntax parent) baseTop = parent;
+                    chainedCalls.AddRange(CollectChainedCalls(baseTop, baseMap, context.SemanticModel));
+                }
+            }
+        }
 
         if (chainedCalls.Any(c => c.MethodName == "ConvertUsing"))
         {
@@ -82,6 +100,19 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        var memberList = chainedCalls.FirstOrDefault(c => c.MethodName == "ValidateMembers")?.ArgumentText ?? "Destination";
+        var validateDestination = !memberList.EndsWith(".Source", StringComparison.Ordinal) && !memberList.EndsWith(".None", StringComparison.Ordinal);
+        var validateSource = memberList.EndsWith(".Source", StringComparison.Ordinal);
+        var unvalidatedSource = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var consumedSource = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var call in chainedCalls)
+        {
+            if (call.MethodName == "ForSourceMember" && call.SourceMemberName != null && call.HasDoNotValidate)
+                unvalidatedSource.Add(call.SourceMemberName);
+            if (call.MethodName is "ForProperty" or "ForPath" or "ForCtorParam")
+                consumedSource.UnionWith(call.SourceMemberNames);
+        }
+
         // Dictionary keys are only known at run time.
         if (IsStringObjectDictionary(sourceType) || IsStringObjectDictionary(destinationType))
         {
@@ -92,6 +123,37 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
         var destProps = GetWritableProperties(destinationType);
         var sourceProps = GetReadableProperties(sourceType);
+
+        foreach (var destinationProperty in destinationType.GetMembers().OfType<IPropertySymbol>())
+        {
+            var sourceMemberAttribute = destinationProperty.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == "SourceMemberAttribute");
+            if (sourceMemberAttribute?.ConstructorArguments.FirstOrDefault().Value is string sourceName)
+                consumedSource.Add(sourceName);
+        }
+
+        if (!chainedCalls.Any(c => c.MethodName == "ConstructUsing") &&
+            !destinationType.InstanceConstructors.Any(c => c.Parameters.Length == 0))
+        {
+            var constructors = destinationType.InstanceConstructors.Where(c => c.Parameters.Length > 0).OrderByDescending(c => c.Parameters.Length);
+            foreach (var constructor in constructors)
+            {
+                if (constructor.Parameters.All(p => p.HasExplicitDefaultValue || sourceProps.Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase)) ||
+                                                    GetPublicFields(sourceType).Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase))))
+                {
+                    foreach (var parameter in constructor.Parameters)
+                    {
+                        var matching = sourceProps.FirstOrDefault(s => string.Equals(s.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+                        if (matching != null) consumedSource.Add(matching.Name);
+                        else
+                        {
+                            var field = GetPublicFields(sourceType).FirstOrDefault(s => string.Equals(s.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+                            if (field != null) consumedSource.Add(field.Name);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
 
         foreach (var destProp in destProps)
         {
@@ -108,9 +170,15 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             {
                 if (CanFlatten(sourceProps, destProp.Name))
                 {
+                    if (validateSource)
+                    {
+                        var root = sourceProps.FirstOrDefault(p => destProp.Name.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase));
+                        if (root != null) consumedSource.Add(root.Name);
+                    }
                     continue;
                 }
 
+                if (!validateDestination) continue;
                 var properties = ImmutableDictionary.CreateRange(new[]
                 {
                     new KeyValuePair<string, string?>("PropertyName", destProp.Name)
@@ -128,6 +196,15 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             }
             else
             {
+                var directSource = sourceProps.FirstOrDefault(p => string.Equals(p.Name, destProp.Name, StringComparison.OrdinalIgnoreCase));
+                if (directSource != null) consumedSource.Add(directSource.Name);
+                else
+                {
+                    var conventionSource = sourceProps.FirstOrDefault(p => MemberNameMatching.WordsMatch(
+                        MemberNameMatching.SplitPascal(MemberNameMatching.StripPrefixesAndSuffixes(p.Name, conventions.Prefixes, conventions.Suffixes)),
+                        MemberNameMatching.SplitPascal(MemberNameMatching.StripPrefixesAndSuffixes(destProp.Name, conventions.DestinationPrefixes, conventions.DestinationSuffixes))));
+                    if (conventionSource != null) consumedSource.Add(conventionSource.Name);
+                }
                 if (!AreTypesCompatible(matchingSourceType, destProp.Type))
                 {
                     var diag = Diagnostic.Create(
@@ -141,6 +218,39 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
                     context.ReportDiagnostic(diag);
                 }
+            }
+        }
+
+        foreach (var destField in GetPublicFields(destinationType).Where(f => !f.IsReadOnly && !f.IsConst))
+        {
+            if (!validateDestination || configuredProperties.Contains(destField.Name) ||
+                destField.GetAttributes().Any(a => a.AttributeClass?.Name is "SkipMapAttribute" or "SourceMemberAttribute")) continue;
+            var matchingType = FindMatchingSourceMemberType(sourceType, sourceProps, destField.Name, conventions);
+            if (matchingType == null)
+            {
+                var properties = ImmutableDictionary.CreateRange(new[] { new KeyValuePair<string, string?>("PropertyName", destField.Name) });
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnmappedDestinationProperty, invocation.GetLocation(), properties,
+                    destField.Name, destinationType.Name, sourceType.Name));
+            }
+            else
+            {
+                var sourceField = GetPublicFields(sourceType).FirstOrDefault(f => string.Equals(f.Name, destField.Name, StringComparison.OrdinalIgnoreCase));
+                if (sourceField != null) consumedSource.Add(sourceField.Name);
+                if (!AreTypesCompatible(matchingType, destField.Type))
+                    context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.IncompatiblePropertyTypes, invocation.GetLocation(), destField.Name,
+                        matchingType.ToDisplayString(), sourceType.Name, destField.Type.ToDisplayString(), destinationType.Name));
+            }
+        }
+
+        if (validateSource)
+        {
+            foreach (var sourceMember in sourceProps.Select(p => (p.Name, p.Type, Skip: p.GetAttributes().Any(a => a.AttributeClass?.Name == "SkipMapAttribute")))
+                         .Concat(GetPublicFields(sourceType).Select(f => (f.Name, f.Type, Skip: f.GetAttributes().Any(a => a.AttributeClass?.Name == "SkipMapAttribute")))))
+            {
+                if (consumedSource.Contains(sourceMember.Name) || unvalidatedSource.Contains(sourceMember.Name) || sourceMember.Skip) continue;
+                var props = ImmutableDictionary.CreateRange(new[] { new KeyValuePair<string, string?>("PropertyName", sourceMember.Name) });
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.UnmappedSourceMember, invocation.GetLocation(), props,
+                    sourceMember.Name, sourceType.Name, destinationType.Name));
             }
         }
     }
@@ -502,7 +612,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         return list;
     }
 
-    private static List<ChainedCall> CollectChainedCalls(InvocationExpressionSyntax top, InvocationExpressionSyntax root)
+    private static List<ChainedCall> CollectChainedCalls(InvocationExpressionSyntax top, InvocationExpressionSyntax root, SemanticModel model)
     {
         var calls = new List<ChainedCall>();
         var current = top;
@@ -530,7 +640,22 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     destProp = ExtractRootMemberName(current.ArgumentList.Arguments[0].Expression);
                 }
 
-                calls.Add(new ChainedCall(methodName, destProp));
+                var call = new ChainedCall(methodName, destProp);
+                if (methodName == "ValidateMembers" && current.ArgumentList.Arguments.Count > 0)
+                    call.ArgumentText = current.ArgumentList.Arguments[0].Expression.ToString();
+                if (methodName == "IncludeBase" && mae.Name is GenericNameSyntax generic && generic.TypeArgumentList.Arguments.Count == 2)
+                {
+                    call.BaseSourceType = model.GetTypeInfo(generic.TypeArgumentList.Arguments[0]).Type;
+                    call.BaseDestinationType = model.GetTypeInfo(generic.TypeArgumentList.Arguments[1]).Type;
+                }
+                if (methodName == "ForSourceMember" && current.ArgumentList.Arguments.Count > 0)
+                {
+                    call.SourceMemberName = ExtractPropertyName(current.ArgumentList.Arguments[0].Expression);
+                    call.HasDoNotValidate = current.ArgumentList.Arguments.Count > 1 && current.ArgumentList.Arguments[1].Expression.ToString().IndexOf("DoNotValidate", StringComparison.Ordinal) >= 0;
+                }
+                if (methodName is "ForProperty" or "ForPath" or "ForCtorParam")
+                    call.SourceMemberNames.AddRange(current.ArgumentList.Arguments.SelectMany(a => ExtractSourceNames(a.Expression)));
+                calls.Add(call);
 
                 if (current == root)
                 {
@@ -545,6 +670,27 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         }
 
         return calls;
+    }
+
+    private static IEnumerable<string> ExtractSourceNames(ExpressionSyntax expression)
+    {
+        foreach (var call in expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                     .Where(i => i.Expression is MemberAccessExpressionSyntax member && member.Name.Identifier.ValueText == "MapSource"))
+        {
+            var lambda = call.ArgumentList.Arguments.FirstOrDefault()?.Expression as LambdaExpressionSyntax;
+            if (lambda?.Body is not ExpressionSyntax body) continue;
+            var parameter = lambda switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText,
+                ParenthesizedLambdaExpressionSyntax paren when paren.ParameterList.Parameters.Count > 0 => paren.ParameterList.Parameters[0].Identifier.ValueText,
+                _ => null
+            };
+            if (parameter == null) continue;
+            var accesses = body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
+                .Where(m => m.Expression is IdentifierNameSyntax id && id.Identifier.ValueText == parameter)
+                .Select(m => m.Name.Identifier.ValueText);
+            foreach (var name in accesses) yield return name;
+        }
     }
 
     private static string? ExtractPropertyName(ExpressionSyntax expression)
@@ -602,6 +748,12 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
     {
         public string MethodName { get; }
         public string? DestinationPropertyName { get; }
+        public string? ArgumentText { get; set; }
+        public string? SourceMemberName { get; set; }
+        public bool HasDoNotValidate { get; set; }
+        public ITypeSymbol? BaseSourceType { get; set; }
+        public ITypeSymbol? BaseDestinationType { get; set; }
+        public List<string> SourceMemberNames { get; } = new();
 
         public ChainedCall(string methodName, string? destProp)
         {
