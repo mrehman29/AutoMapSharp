@@ -4,6 +4,8 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 
 ## 1.0.0 (unreleased)
 
+- Added AMS004 for unused source members when source member validation is enabled, with an IDE exclusion fix.
+
 The first stable release of AutoMapSharp. This section is finalized when the release is tagged.
 
 - **Stable versioning.** Promoted from preview to 1.0.0. From this release on, AutoMapSharp follows Semantic Versioning 2.0.

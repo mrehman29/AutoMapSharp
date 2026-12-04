@@ -15,7 +15,7 @@ namespace AutoMapSharp.Analyzers;
 public class UnmappedPropertyCodeFixProvider : CodeFixProvider
 {
     public sealed override ImmutableArray<string> FixableDiagnosticIds =>
-        ImmutableArray.Create("AMS001");
+        ImmutableArray.Create("AMS001", "AMS004");
 
     public sealed override FixAllProvider GetFixAllProvider() =>
         WellKnownFixAllProviders.BatchFixer;
@@ -27,7 +27,7 @@ public class UnmappedPropertyCodeFixProvider : CodeFixProvider
 
         foreach (var diagnostic in context.Diagnostics)
         {
-            if (diagnostic.Id != "AMS001") continue;
+            if (diagnostic.Id != "AMS001" && diagnostic.Id != "AMS004") continue;
 
             if (!diagnostic.Properties.TryGetValue("PropertyName", out var propertyName) || string.IsNullOrEmpty(propertyName))
             {
@@ -44,6 +44,18 @@ public class UnmappedPropertyCodeFixProvider : CodeFixProvider
                 topInvocation = parentInv;
             }
 
+            if (diagnostic.Id == "AMS004")
+            {
+                var escapedName = EscapeIdentifier(propertyName!);
+                context.RegisterCodeFix(
+                    CodeAction.Create(
+                        title: $"Exclude source member '{propertyName}' using .ForSourceMember(..., DoNotValidate())",
+                        createChangedDocument: c => AddForSourceMemberCallAsync(context.Document, root, topInvocation, escapedName, c),
+                        equivalenceKey: $"DoNotValidate_{propertyName}"),
+                    diagnostic);
+                continue;
+            }
+
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: $"Ignore property '{propertyName}' using .Skip()",
@@ -58,6 +70,19 @@ public class UnmappedPropertyCodeFixProvider : CodeFixProvider
                     equivalenceKey: $"MapSource_{propertyName}"),
                 diagnostic);
         }
+    }
+
+    private static string EscapeIdentifier(string identifier) =>
+        SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(identifier) != SyntaxKind.None
+            ? "@" + identifier
+            : identifier;
+
+    private static Task<Document> AddForSourceMemberCallAsync(Document document, SyntaxNode root, InvocationExpressionSyntax topInvocation, string propertyName, CancellationToken cancellationToken)
+    {
+        var codeToAppend = $"\n            .ForSourceMember(src => src.{propertyName}, opt => opt.DoNotValidate())";
+        var parsedChain = SyntaxFactory.ParseExpression(topInvocation.ToString() + codeToAppend)
+            .WithAdditionalAnnotations(Formatter.Annotation);
+        return Task.FromResult(document.WithSyntaxRoot(root.ReplaceNode(topInvocation, parsedChain)));
     }
 
     private static Task<Document> AddForPropertyCallAsync(

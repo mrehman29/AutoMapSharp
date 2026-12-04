@@ -78,5 +78,5 @@ Status values:
 | Ecosystem | `AutoMapper.Extensions.ExpressionMapping` | None | Not planned | |
 | Platform | Native AOT | Supported for generated maps | Partial | Maps the source generator emits run as a native binary, verified in CI. [Native AOT](features/native-aot-and-trimming.md). Extended coverage tracked in [#17](https://github.com/mrehman29/AutoMapSharp/issues/17). |
 | Tooling | None | Source generator for eligible maps | Supported | [Source generator](features/source-generator.md) |
-| Tooling | None | Roslyn analyzers AMS001 to AMS003 | Supported | Share name matching with the engine |
+| Tooling | None | Roslyn analyzers AMS001 to AMS004 | Supported | Share name matching with the engine |
 | Tooling | None | Migration analyzer and CLI | Supported | [Migration guide](../MIGRATION_GUIDE.md) |

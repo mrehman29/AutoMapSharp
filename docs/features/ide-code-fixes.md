@@ -2,6 +2,8 @@
 
 AutoMapSharp includes first-party Roslyn Code Fix Providers that offer one-click lightbulb quick fixes in Visual Studio, JetBrains Rider, and Visual Studio Code (`OmniSharp` / C# Dev Kit).
 
+For AMS004, the lightbulb adds `.ForSourceMember(src => src.<Member>, opt => opt.DoNotValidate())`. To apply analyzer fixes from the command line, run `dotnet format analyzers --diagnostics=AMS004`.
+
 ---
 
 ## Quick Fix for `AMS001` (Unmapped Destination Property)

@@ -910,10 +910,11 @@ public class SampleWebTests
         var viewResult = Assert.IsType<ViewResult>(result);
         var rules = Assert.IsType<List<AnalyzerRuleViewModel>>(viewResult.Model);
 
-        Assert.Equal(3, rules.Count);
+        Assert.Equal(4, rules.Count);
         Assert.Contains(rules, r => r.Id == "AMS001");
         Assert.Contains(rules, r => r.Id == "AMS002");
         Assert.Contains(rules, r => r.Id == "AMS003");
+        Assert.Contains(rules, r => r.Id == "AMS004");
     }
 
     [Fact]

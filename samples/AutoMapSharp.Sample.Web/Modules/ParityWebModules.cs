@@ -150,13 +150,13 @@ public static class ValidationDemo
         public Module()
         {
             // The analyzer flags the broken Holder map at build time too. It is suppressed here on purpose.
-#pragma warning disable AMS002
+#pragma warning disable AMS002, AMS004
             // <snippet:Validation>
             DefineMap<Wide, Narrow>().ValidateMembers(MemberList.Source); // Extra is never used
             DefineMap<Holder, HolderView>();                              // Code: int -> DateTime, Part.Missing has no source
             DefineMap<Narrow, Locked>();                                  // secretToken cannot be resolved
             // </snippet:Validation>
-#pragma warning restore AMS002
+#pragma warning restore AMS002, AMS004
         }
     }
 }
