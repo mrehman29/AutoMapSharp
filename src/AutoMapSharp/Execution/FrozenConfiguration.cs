@@ -238,6 +238,9 @@ internal sealed class FrozenConfiguration
             EqualityComparison = own.EqualityComparison
         };
 
+        // IncludeMembers chains are tried in order, so the map's own chains go before inherited ones.
+        effective.IncludedMemberChains.AddRange(own.IncludedMemberChains);
+
         // Base maps first, so the map's own configuration wins.
         var key = (own.SourceType, own.DestinationType);
         var bases = own.BaseTypes.ToList();
@@ -269,6 +272,13 @@ internal sealed class FrozenConfiguration
             }
             effective.MaxDepth ??= baseMap.MaxDepth;
             effective.PreserveReferences |= baseMap.PreserveReferences;
+            foreach (var chain in baseMap.IncludedMemberChains)
+            {
+                if (!effective.IncludedMemberChains.Any(existing => existing.SequenceEqual(chain)))
+                {
+                    effective.IncludedMemberChains.Add(chain);
+                }
+            }
         }
 
         foreach (var rule in own.Rules) effective.Rules[rule.Key] = rule.Value.Clone();

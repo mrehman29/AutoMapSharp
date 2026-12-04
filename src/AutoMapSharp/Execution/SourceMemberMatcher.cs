@@ -116,6 +116,35 @@ internal static class SourceMemberMatcher
 
     public static SourceAccess? Find(Type sourceType, string destinationMemberName, TypeMappingDescriptor? map)
     {
+        var direct = FindOnType(sourceType, destinationMemberName, map);
+        if (direct != null || map == null || map.IncludedMemberChains.Count == 0)
+        {
+            return direct;
+        }
+
+        // IncludeMembers: try each included child in order, reading through the child member chain.
+        foreach (var chain in map.IncludedMemberChains)
+        {
+            if (!chain.All(step => Allowed(step, map)))
+            {
+                continue;
+            }
+
+            var childAccess = FindOnType(MemberType(chain[chain.Count - 1]), destinationMemberName, map);
+            if (childAccess != null)
+            {
+                var combined = new List<MemberInfo>(chain.Count + childAccess.Steps.Count);
+                combined.AddRange(chain);
+                combined.AddRange(childAccess.Steps);
+                return new SourceAccess(combined, childAccess.Type);
+            }
+        }
+
+        return null;
+    }
+
+    private static SourceAccess? FindOnType(Type sourceType, string destinationMemberName, TypeMappingDescriptor? map)
+    {
         var members = GetSourceMembers(sourceType, map);
         var replacements = (IReadOnlyList<(string, string)>?)map?.MemberNameReplacements ?? Array.Empty<(string, string)>();
 
@@ -215,21 +244,23 @@ internal static class SourceMemberMatcher
             return step;
         }
 
-        if (step.Type.IsValueType)
+        var isNullable = Nullable.GetUnderlyingType(step.Type) != null;
+        if (step.Type.IsValueType && !isNullable)
         {
             return BuildRead(step, steps, index + 1);
         }
 
+        // A null reference or a Nullable<T> without a value yields the default instead of throwing.
         var temp = Expression.Variable(step.Type, "step" + index);
         var rest = BuildRead(temp, steps, index + 1);
+        var isNull = isNullable
+            ? (Expression)Expression.Not(Expression.Property(temp, "HasValue"))
+            : Expression.Equal(temp, Expression.Constant(null, step.Type));
         return Expression.Block(
             rest.Type,
             new[] { temp },
             Expression.Assign(temp, step),
-            Expression.Condition(
-                Expression.Equal(temp, Expression.Constant(null, step.Type)),
-                Expression.Default(rest.Type),
-                rest));
+            Expression.Condition(isNull, Expression.Default(rest.Type), rest));
     }
 
     private static Expression Access(Expression instance, MemberInfo member) => member switch
