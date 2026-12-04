@@ -36,6 +36,7 @@ AutoMapSharp is an independent, 100% cleanroom open-source object-to-object mapp
 | **Condition with values** | `opt.Condition((s, d, srcMember) => ...)` | `opt.If((s, d, value) => ...)` |
 | **Nested Destination** | `.ForPath(d => d.A.B, opt => ...)` | `.ForPath(d => d.A.B, opt => ...)` |
 | **Constructor Parameter** | `.ForCtorParam("name", opt => ...)` | `.ForCtorParam("name", opt => ...)` |
+| **Inline Child Members** | `.IncludeMembers(s => s.Child)` | `.IncludeMembers(s => s.Child)` (no `CreateMap<Child, Dest>()` needed) |
 | **Value Converter** | `opt.ConvertUsing<MyValueConverter, long>(s => s.X)` | `opt.ConvertUsing<MyValueConverter, long>(s => s.X)` |
 | **Member Transform** | `opt.AddTransform(v => ...)` | `opt.AddTransform(v => ...)` |
 | **Keep Destination Object** | `opt.UseDestinationValue()` | `opt.UseDestinationValue()` |
