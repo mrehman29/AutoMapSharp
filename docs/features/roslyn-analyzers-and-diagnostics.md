@@ -135,6 +135,9 @@ DefineMap<Employee, EmployeeDto>()
 With `MemberList.Source`, every readable source member must be consumed by a destination mapping. An unused member produces AMS004.
 
 ```csharp
+public class User { public string Name { get; set; } = ""; public string LegacyCode { get; set; } = ""; }
+public class UserDto { public string Name { get; set; } = ""; }
+
 DefineMap<User, UserDto>().ValidateMembers(MemberList.Source);
 ```
 

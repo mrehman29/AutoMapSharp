@@ -29,6 +29,7 @@ public class AnalyzerRegressionTests
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(MappingModule).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
             MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
         };
 
@@ -43,7 +44,7 @@ public class AnalyzerRegressionTests
     [Fact]
     public async Task AMS004_CodeFixAddsForSourceMemberExclusion()
     {
-        const string code = "using AutoMapSharp; using AutoMapSharp.Configuration; public class S { public int Used {get;set;} public int Extra {get;set;} } public class D { public int Used {get;set;} } public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        const string code = "using AutoMapSharp; using AutoMapSharp.Configuration; public class S { public int @event {get;set;} } public class D { } public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
         using var workspace = new Microsoft.CodeAnalysis.AdhocWorkspace();
         var project = workspace.CurrentSolution.AddProject("Fix", "Fix", LanguageNames.CSharp)
             .WithParseOptions(new CSharpParseOptions(LanguageVersion.Latest))
@@ -62,7 +63,80 @@ public class AnalyzerRegressionTests
         var operations = await action!.GetOperationsAsync(CancellationToken.None);
         var changed = Assert.IsType<ApplyChangesOperation>(Assert.Single(operations));
         var fixedText = (await changed.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
-        Assert.Contains(".ForSourceMember(src => src.Extra, opt => opt.DoNotValidate())", fixedText);
+        Assert.Contains(".ForSourceMember(src => src.@event, opt => opt.DoNotValidate())", fixedText);
+        Assert.DoesNotContain(await AnalyzeAsync(fixedText), d => d.Id == "AMS004");
+    }
+
+    [Fact]
+    public async Task AMS004_UsesStaticMemberListSourceConstant()
+    {
+        const string code = "using AutoMapSharp; using static AutoMapSharp.Configuration.MemberList; public class S { public int Extra {get;set;} } public class D { } public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(Source); } }";
+        Assert.Contains(await AnalyzeAsync(code), d => d.Id == "AMS004" && d.GetMessage().Contains("Extra"));
+    }
+
+    [Fact]
+    public async Task AMS004_IncludeBaseInheritsRulesButNotMemberList()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class BS { public int Name {get;set;} public int FromAttribute {get;set;} }
+public class BD { public int Name {get;set;} }
+public class DS : BS { public int Extra {get;set;} }
+public class DD : BD { }
+public class M : MappingModule { public M(){
+ DefineMap<BS,BD>().ValidateMembers(MemberList.None).ForProperty(d=>d.Name,o=>o.MapSource(s=>s.Name));
+ DefineMap<DS,DD>().IncludeBase<BS,BD>().ValidateMembers(MemberList.Source);
+} }";
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Extra"));
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("FromAttribute"));
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Name"));
+    }
+
+    [Fact]
+    public async Task AMS004_FlatteningConsumesExactRootDespitePrefixCollision()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class Details { public string Name {get;set;} = ""; }
+public class S { public int Order {get;set;} public Details OrderDetails {get;set;} = new(); }
+public class D { public string OrderDetailsName {get;set;} = ""; }
+ public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("OrderDetails"));
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Order'"));
+    }
+
+    [Fact]
+    public async Task AMS004_TracksFieldsReplacementMapSourceAndSourceMemberAttributes()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int LegacyCode {get;set;} public int Raw; public int ByAttribute {get;set;} public int MappedValue {get;set;} public int FieldSource {get;set;} public int Extra {get;set;} }
+public class BD { [SourceMember(""ByAttribute"")] public int Alias {get;set;} [SourceMember(""FieldSource"")] public int FieldAlias; public int Raw; public int Mapped {get;set;} }
+public class D : BD { public int CurrentCode {get;set;} }
+public class M : MappingModule { public M(){ ReplaceMemberName(""Legacy"", ""Current""); DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Alias,o=>o.MapSource(s=>s.ByAttribute)).ForProperty(d=>d.Mapped,o=>o.MapSource(s=>s.MappedValue)); } }";
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Extra"));
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && (d.GetMessage().Contains("LegacyCode") || d.GetMessage().Contains("ByAttribute") || d.GetMessage().Contains("Raw") || d.GetMessage().Contains("MappedValue") || d.GetMessage().Contains("FieldSource")));
+    }
+
+    [Fact]
+    public async Task AMS004_ConstructorParameterConsumesSourceMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} public int Extra {get;set;} }
+public class D { public int Label {get;set;} public D(string text) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        var compilationDiagnostics = CSharpCompilation.Create("Ctor", new[] { CSharpSyntaxTree.ParseText(code) }, new[]
+        {
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(MappingModule).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(System.Linq.Expressions.Expression).Assembly.Location),
+            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
+        }, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).GetDiagnostics();
+        Assert.DoesNotContain(compilationDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Text"));
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Extra"));
     }
 
     [Fact]

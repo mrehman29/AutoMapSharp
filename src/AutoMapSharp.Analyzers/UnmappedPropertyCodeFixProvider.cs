@@ -46,10 +46,11 @@ public class UnmappedPropertyCodeFixProvider : CodeFixProvider
 
             if (diagnostic.Id == "AMS004")
             {
+                var escapedName = EscapeIdentifier(propertyName!);
                 context.RegisterCodeFix(
                     CodeAction.Create(
                         title: $"Exclude source member '{propertyName}' using .ForSourceMember(..., DoNotValidate())",
-                        createChangedDocument: c => AddForSourceMemberCallAsync(context.Document, root, topInvocation, propertyName!, c),
+                        createChangedDocument: c => AddForSourceMemberCallAsync(context.Document, root, topInvocation, escapedName, c),
                         equivalenceKey: $"DoNotValidate_{propertyName}"),
                     diagnostic);
                 continue;
@@ -70,6 +71,11 @@ public class UnmappedPropertyCodeFixProvider : CodeFixProvider
                 diagnostic);
         }
     }
+
+    private static string EscapeIdentifier(string identifier) =>
+        SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(identifier) != SyntaxKind.None
+            ? "@" + identifier
+            : identifier;
 
     private static Task<Document> AddForSourceMemberCallAsync(Document document, SyntaxNode root, InvocationExpressionSyntax topInvocation, string propertyName, CancellationToken cancellationToken)
     {
