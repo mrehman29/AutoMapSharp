@@ -77,7 +77,12 @@ public sealed class PropertyRule
         DestinationMember = destinationMember ?? throw new ArgumentNullException(nameof(destinationMember));
     }
 
-    internal PropertyRule Clone() => (PropertyRule)MemberwiseClone();
+    internal PropertyRule Clone()
+    {
+        var copy = (PropertyRule)MemberwiseClone();
+        copy.MemberTransformers = new List<Delegate>(MemberTransformers);
+        return copy;
+    }
 }
 
 /// <summary>
