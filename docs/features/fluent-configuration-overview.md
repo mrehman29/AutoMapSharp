@@ -34,6 +34,7 @@ public class OrderMappingModule : MappingModule
 | `opt.Condition(...)` | `opt.If(...)` | Conditional assignment |
 | `opt.NullSubstitute(...)` | `opt.Fallback(...)` | Fallback value when source is null |
 | `ReverseMap()` | `ReverseMap()` | Automatically registers inverse map |
+| `IncludeMembers(src => src.Child)` | `IncludeMembers(src => src.Child)` | Inlines child members; no child map needed. [IncludeMembers](include-members.md) |
 
 ## Performance & Native AOT
 - Fluent definitions are collected when modules are constructed and frozen when the engine is built. Each type pair is compiled once, so configuration adds no cost per map.

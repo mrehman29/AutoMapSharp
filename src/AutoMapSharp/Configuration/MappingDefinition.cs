@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -460,6 +461,51 @@ internal sealed class MappingDefinition<TSource, TDestination> : IMappingDefinit
 
         options(new SourceMemberOptions(_descriptor, member.Member.Name));
         return this;
+    }
+
+    public IMappingDefinition<TSource, TDestination> IncludeMembers(params Expression<Func<TSource, object?>>[] memberExpressions)
+    {
+        if (memberExpressions == null) throw new ArgumentNullException(nameof(memberExpressions));
+
+        foreach (var expression in memberExpressions)
+        {
+            if (expression == null) throw new ArgumentNullException(nameof(memberExpressions));
+
+            var chain = ExtractMemberChain(expression);
+            if (!_descriptor.IncludedMemberChains.Any(existing => existing.SequenceEqual(chain)))
+            {
+                _descriptor.IncludedMemberChains.Add(chain);
+            }
+        }
+
+        return this;
+    }
+
+    private static IReadOnlyList<MemberInfo> ExtractMemberChain(LambdaExpression expression)
+    {
+        // Only the conversion to object that the lambda's return type adds (boxing) is removed. Any other conversion,
+        // such as a user-defined operator or a cast to another type, would change what is matched, so it is rejected below.
+        var body = expression.Body;
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Method: null } unary &&
+            unary.Type == typeof(object))
+        {
+            body = unary.Operand;
+        }
+
+        var chain = new List<MemberInfo>();
+        while (body is MemberExpression { Member: PropertyInfo or FieldInfo } member)
+        {
+            chain.Insert(0, member.Member);
+            body = member.Expression;
+        }
+
+        if (chain.Count == 0 || body is not ParameterExpression)
+        {
+            throw new AutoMapSharpConfigurationException(
+                $"IncludeMembers expression '{expression}' must refer to a member or member chain on '{typeof(TSource).Name}', such as s => s.Inner.");
+        }
+
+        return chain;
     }
 
     private static MemberInfo ExtractMemberInfo<TMember>(Expression<Func<TDestination, TMember>> expression)

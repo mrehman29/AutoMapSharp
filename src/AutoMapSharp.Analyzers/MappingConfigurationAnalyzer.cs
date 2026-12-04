@@ -125,6 +125,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
         var destProps = GetWritableProperties(destinationType);
         var sourceProps = GetReadableProperties(sourceType);
+        var includedTypes = CollectIncludedMemberTypes(invocation, context.SemanticModel);
 
         var destFields = GetPublicFields(destinationType).Where(f => !f.IsReadOnly && !f.IsConst).ToList();
         foreach (var destinationProperty in destProps.Cast<ISymbol>().Concat(destFields))
@@ -175,11 +176,45 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             var sourceMatch = FindMatchingSourceMember(sourceType, sourceProps, destProp.Name, conventions);
             var matchingSourceType = sourceMatch.Type;
 
+            string? flattenRoot = null;
+            var flattened = matchingSourceType == null && CanFlatten(sourceProps, destProp.Name, out flattenRoot);
+
+            // IncludeMembers: the same matching on each included child, in order, after the source type itself.
+            // An argument that could not be read (null) may supply the member, so nothing is reported from there on.
+            var includedUnknown = false;
+            if (matchingSourceType == null && !flattened)
+            {
+                foreach (var childType in includedTypes)
+                {
+                    if (childType == null)
+                    {
+                        includedUnknown = true;
+                        break;
+                    }
+
+                    var childProps = GetReadableProperties(childType);
+                    var childMatch = FindMatchingSourceMember(childType, childProps, destProp.Name, conventions);
+                    matchingSourceType = childMatch.Type;
+                    if (matchingSourceType != null || CanFlatten(childProps, destProp.Name, out _))
+                    {
+                        flattened = matchingSourceType == null;
+                        var includeRoot = FindIncludedMemberRoot(invocation, context.SemanticModel, childType);
+                        if (includeRoot != null) consumedSource.Add(includeRoot);
+                        break;
+                    }
+                }
+            }
+
+            if (includedUnknown)
+            {
+                continue;
+            }
+
             if (matchingSourceType == null)
             {
-                if (CanFlatten(sourceProps, destProp.Name, out var flattenRoot))
+                if (flattened)
                 {
-                    if (validateSource) consumedSource.Add(flattenRoot!);
+                    if (validateSource && flattenRoot != null) consumedSource.Add(flattenRoot);
                     continue;
                 }
 
@@ -642,6 +677,87 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             current = current.BaseType;
         }
         return list;
+    }
+
+    /// <summary>
+    /// The types of the members passed to <c>IncludeMembers</c> on this map, in matching order. An argument that could not be
+    /// read is kept in its position as null, so members it might supply are not reported.
+    /// </summary>
+    private static List<INamedTypeSymbol?> CollectIncludedMemberTypes(InvocationExpressionSyntax defineMap, SemanticModel model)
+    {
+        var types = new List<INamedTypeSymbol?>();
+        SyntaxNode current = defineMap;
+        while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
+        {
+            var name = access.Name.Identifier.ValueText;
+            if (name == "ReverseMap")
+            {
+                break;
+            }
+
+            if (name == "IncludeMembers")
+            {
+                foreach (var argument in call.ArgumentList.Arguments)
+                {
+                    var expression = argument.Expression;
+                    while (expression is ParenthesizedExpressionSyntax parenthesized)
+                    {
+                        expression = parenthesized.Expression;
+                    }
+
+                    var body = expression switch
+                    {
+                        SimpleLambdaExpressionSyntax simple => simple.Body as ExpressionSyntax,
+                        ParenthesizedLambdaExpressionSyntax paren => paren.Body as ExpressionSyntax,
+                        _ => null
+                    };
+
+                    while (body is CastExpressionSyntax or ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+                    {
+                        body = body switch
+                        {
+                            CastExpressionSyntax cast => cast.Expression,
+                            ParenthesizedExpressionSyntax paren => paren.Expression,
+                            _ => ((PostfixUnaryExpressionSyntax)body).Operand
+                        };
+                    }
+
+                    if (body != null && model.SyntaxTree == body.SyntaxTree && model.GetTypeInfo(body).Type is INamedTypeSymbol type)
+                    {
+                        types.Add(type);
+                    }
+                    else
+                    {
+                        types.Add(null);
+                    }
+                }
+            }
+
+            current = call;
+        }
+
+        return types;
+    }
+
+    private static string? FindIncludedMemberRoot(InvocationExpressionSyntax defineMap, SemanticModel model, INamedTypeSymbol childType)
+    {
+        SyntaxNode current = defineMap;
+        while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
+        {
+            if (access.Name.Identifier.ValueText == "ReverseMap") break;
+            if (access.Name.Identifier.ValueText == "IncludeMembers")
+            {
+                foreach (var argument in call.ArgumentList.Arguments)
+                {
+                    var lambda = argument.Expression as LambdaExpressionSyntax;
+                    if (lambda == null || !SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(lambda.Body).Type, childType)) continue;
+                    var rootName = ExtractRootMemberName(lambda);
+                    if (rootName != null) return rootName;
+                }
+            }
+            current = call;
+        }
+        return null;
     }
 
     private static List<ChainedCall> CollectChainedCalls(InvocationExpressionSyntax top, InvocationExpressionSyntax root, SemanticModel model)
