@@ -587,8 +587,27 @@ internal sealed class PlanBuilder
 
         var args = resolverInterface.GetGenericArguments();
 
-        var convertedSourceMember = ConvertValue(sourceMember, args[2], null, _context);
-        var destMember = currentTarget != null ? ConvertIfNeeded(currentTarget, args[3]) : Expression.Default(args[3]);
+        var convertedSourceMember = ConvertIfNeeded(sourceMember, args[2]);
+        Expression destMember;
+        if (currentTarget == null)
+        {
+            destMember = Expression.Default(args[3]);
+        }
+        else if (args[3].IsAssignableFrom(currentTarget.Type))
+        {
+            destMember = ConvertIfNeeded(currentTarget, args[3]);
+        }
+        else
+        {
+            var currentTemp = Expression.Variable(currentTarget.Type, "destMember");
+            destMember = Expression.Block(
+                new[] { currentTemp },
+                Expression.Assign(currentTemp, currentTarget),
+                Expression.Condition(
+                    Expression.TypeIs(currentTemp, args[3]),
+                    Expression.Convert(currentTemp, args[3]),
+                    Expression.Default(args[3])));
+        }
         var factory = new InstanceFactory(resolverType);
         return Expression.Call(
             Expression.Convert(factory.CreateExpression(_context), resolverInterface),

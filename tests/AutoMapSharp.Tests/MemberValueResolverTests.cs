@@ -292,4 +292,96 @@ public class MemberValueResolverTests
             : MapPlanKind.Compiled;
         Assert.Equal(expectedKind, engine.GetPlanInfo(typeof(Source), typeof(Destination)).Kind);
     }
+
+    private sealed class QueryableAndNullListSource
+    {
+        public IQueryable<int> Items { get; set; } = new[] { 1, 2, 3 }.AsQueryable();
+        public System.Collections.Generic.List<int>? NullList { get; set; }
+    }
+
+    private sealed class QueryableAndNullListDestination
+    {
+        public int Count { get; set; }
+        public bool WasNull { get; set; }
+    }
+
+    private sealed class QueryableCountResolver : IMemberValueResolver<QueryableAndNullListSource, QueryableAndNullListDestination, IQueryable<int>, int>
+    {
+        public int Resolve(QueryableAndNullListSource source, QueryableAndNullListDestination destination, IQueryable<int> sourceMember, int destMember, ResolutionContext context)
+            => sourceMember.Count();
+    }
+
+    private sealed class NullListCheckResolver : IMemberValueResolver<QueryableAndNullListSource, QueryableAndNullListDestination, System.Collections.Generic.List<int>?, bool>
+    {
+        public bool Resolve(QueryableAndNullListSource source, QueryableAndNullListDestination destination, System.Collections.Generic.List<int>? sourceMember, bool destMember, ResolutionContext context)
+            => sourceMember is null;
+    }
+
+    private sealed class QueryableAndNullListModule : MappingModule
+    {
+        public QueryableAndNullListModule() => DefineMap<QueryableAndNullListSource, QueryableAndNullListDestination>()
+            .ForProperty(d => d.Count, o => o.MapWith<QueryableCountResolver, IQueryable<int>>(s => s.Items))
+            .ForProperty(d => d.WasNull, o => o.MapWith<NullListCheckResolver, System.Collections.Generic.List<int>?>(s => s.NullList));
+    }
+
+    [Fact]
+    public void Member_resolver_receives_queryable_and_null_list_without_collection_conversion()
+    {
+        var engine = new MapEngine(new QueryableAndNullListModule());
+        var result = engine.Map<QueryableAndNullListSource, QueryableAndNullListDestination>(new QueryableAndNullListSource());
+        Assert.Equal(3, result.Count);
+        Assert.True(result.WasNull);
+    }
+
+    private sealed class ObjectDestHolder { public object? Value { get; set; } }
+
+    private sealed class NarrowStringResolver : IMemberValueResolver<Source, ObjectDestHolder, string, string>
+    {
+        public string Resolve(Source source, ObjectDestHolder destination, string sourceMember, string destMember, ResolutionContext context)
+            => $"{sourceMember}:{destMember ?? "none"}";
+    }
+
+    private sealed class ObjectDestModule : MappingModule
+    {
+        public ObjectDestModule() => DefineMap<Source, ObjectDestHolder>()
+            .ForProperty(d => d.Value, o => o.MapSource(s => s.Name!).MapWith(typeof(NarrowStringResolver)));
+    }
+
+    [Fact]
+    public void Member_resolver_with_narrower_destMember_passes_default_when_existing_value_is_incompatible()
+    {
+        var engine = new MapEngine(new ObjectDestModule());
+        var dest = new ObjectDestHolder { Value = new object() };
+        engine.Map(new Source { Name = "ok" }, dest);
+        Assert.Equal("ok:none", dest.Value);
+    }
+
+    private sealed class SkippedMemberResolverModule : MappingModule
+    {
+        public SkippedMemberResolverModule() => DefineMap<Source, Destination>()
+            .ValidateMembers(MemberList.Source)
+            .ForProperty(d => d.Value, o => o.MapWith<Resolver, string?>(s => s.Name).Skip());
+    }
+
+    private sealed class ConstantAfterMemberResolverModule : MappingModule
+    {
+        public ConstantAfterMemberResolverModule() => DefineMap<Source, Destination>()
+            .ValidateMembers(MemberList.Source)
+            .ForProperty(d => d.Value, o => o.MapWith<Resolver, string?>(s => s.Name).UseValue("const"));
+    }
+
+    private sealed class ExplicitSourceWithPropertyOnlyResolverModule : MappingModule
+    {
+        public ExplicitSourceWithPropertyOnlyResolverModule() => DefineMap<Source, Destination>()
+            .ValidateMembers(MemberList.Source)
+            .ForProperty(d => d.Value, o => o.MapSource(s => s.Name).MapWith(typeof(PropertyResolver)));
+    }
+
+    [Fact]
+    public void ValidateMembers_source_does_not_credit_skipped_constant_or_property_resolver_rules()
+    {
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new MapEngine(new SkippedMemberResolverModule()).AssertConfigurationIsValid());
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new MapEngine(new ConstantAfterMemberResolverModule()).AssertConfigurationIsValid());
+        Assert.Throws<AutoMapSharpConfigurationException>(() => new MapEngine(new ExplicitSourceWithPropertyOnlyResolverModule()).AssertConfigurationIsValid());
+    }
 }
