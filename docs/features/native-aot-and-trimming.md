@@ -19,6 +19,7 @@ Polymorphic `Include`/`IncludeBase`/`IncludeAllDerived` hierarchies and typed di
 ## What does not work
 
 * Maps the generator does not emit. They need expression trees, which Native AOT cannot compile reliably. Under Native AOT they fail with an `AutoMapSharpConfigurationException` that names the map and the reason it was not generated.
+* A map to an abstract class or interface without `Include` or `IncludeAllDerived`. It is not generated, so under Native AOT it cannot be used, even to map into an existing destination. Add `Include`/`IncludeAllDerived`, or map to a concrete destination type.
 * `ProjectOnto`, `BuildExecutionPlan`, top-level dictionary maps, string-object dictionary members (`IDictionary<string, object>` / `ExpandoObject`), immutable dictionaries and open generic maps, which are built at run time.
 
 ## Trim warnings

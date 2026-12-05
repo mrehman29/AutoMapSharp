@@ -12,7 +12,7 @@ A map defined with `DefineMap<TSource, TDestination>()` is generated when:
 * Every member is matched by name, naming convention, prefixes and suffixes, member name replacements or flattening, or is configured with `Skip()` or `UseValue(...)`.
 * Each value is assigned as is, or converted with a built-in conversion: nullable values, enums, numbers, strings, `Guid`, dates, nested objects through their own maps, and `List<T>`, `T[]` or list interfaces.
 * The chain only uses `ForProperty` with `Skip` or `UseValue`, `MaxDepth`, `PreserveReferences`, `AllowNullCollections`, `ValidateMembers`, `ForSourceMember`, `Include`, `IncludeBase` and `IncludeAllDerived`.
-* Polymorphic maps may target abstract classes or interfaces when they use `Include` or `IncludeAllDerived`; derived maps can inherit `Skip` and `UseValue` rules with `IncludeBase` and `IncludeAllDerived`.
+* Polymorphic maps may target abstract classes or interfaces when they use `Include` or `IncludeAllDerived`. Such a map is generated with its members: it maps into an existing destination object, and only throws when it would have to construct the abstract type. Without `Include` or `IncludeAllDerived`, a map to an abstract class or interface is not generated. Derived maps can inherit `Skip` and `UseValue` rules with `IncludeBase` and `IncludeAllDerived`.
 * Typed dictionary members support `Dictionary<K,V>`, dictionary interfaces and concrete `IDictionary<K,V>` implementations with public parameterless constructors, including compile-time key and value conversions. Top-level dictionary maps and string-object dictionaries (`IDictionary<string, object>` / `ExpandoObject`) remain engine mapped.
 * The module does not use value transformers, `ShouldMap` hooks or `IncludeSourceExtensionMethods`.
 

@@ -145,11 +145,12 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
                 definitions.Add(key, info);
             }
 
+            var resolved = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
             foreach (var info in definitions.Values)
             {
                 try
                 {
-                    var rules = ResolveEffectiveRules(info, definitions, new HashSet<string>(StringComparer.Ordinal));
+                    var rules = ResolveEffectiveRules(info, definitions, new HashSet<string>(StringComparer.Ordinal), resolved);
                     GenerateMap(info.Invocation, info.Source, info.Destination, rules, info.IncludedMembers);
                 }
                 catch (NotGeneratable ex)
@@ -228,19 +229,11 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
 
             var hasInclude = HasChainCall(invocation, "Include");
             var hasIncludeAllDerived = HasChainCall(invocation, "IncludeAllDerived");
-            if (destination.IsAbstract || destination.TypeKind == TypeKind.Interface)
-            {
-                if (!hasInclude && !hasIncludeAllDerived)
-                    throw new NotGeneratable("the destination is abstract without Include or IncludeAllDerived");
-                _ = ReadConventions(invocation);
-                EmitAbstractMap(source, destination);
-                return;
-            }
-
-            if (!destination.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
-            {
+            var isAbstract = destination.IsAbstract || destination.TypeKind == TypeKind.Interface;
+            if (isAbstract && !hasInclude && !hasIncludeAllDerived)
+                throw new NotGeneratable("the destination is abstract without Include or IncludeAllDerived");
+            if (!isAbstract && !destination.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
                 throw new NotGeneratable("the destination has no public parameterless constructor");
-            }
 
             var map = new MapState();
             map.Conventions = ReadConventions(invocation);
@@ -280,7 +273,13 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             _methods.AppendLine("            int stage = 0;");
             _methods.AppendLine("            try");
             _methods.AppendLine("            {");
-            _methods.Append("                var d = useDestination && destination != null ? destination : new ").Append(destinationName).AppendLine("();");
+            _methods.Append("                var d = useDestination && destination != null ? destination : ");
+            if (isAbstract)
+                _methods.Append("throw new global::AutoMapSharp.Exceptions.AutoMapSharpMappingException(\"Cannot create an instance of abstract type '")
+                    .Append(destination.ToDisplayString()).Append("'. Use Include, ConstructUsing or a concrete destination type.\", typeof(")
+                    .Append(sourceName).Append("), typeof(").Append(destinationName).AppendLine("), null);");
+            else
+                _methods.Append("new ").Append(destinationName).AppendLine("();");
             _methods.AppendLine("                global::AutoMapSharp.Generated.GeneratedMapHelpers.Created(context, state, source, d);");
             _methods.AppendLine("                stage = 1;");
             _methods.AppendLine("                global::AutoMapSharp.Generated.GeneratedMapHelpers.BeforeMap(context, source, d);");
@@ -297,28 +296,12 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             _methods.AppendLine("        }");
         }
 
-        private void EmitAbstractMap(INamedTypeSymbol source, INamedTypeSymbol destination)
-        {
-            var index = _mapIndex++;
-            var sourceName = source.ToDisplayString(TypeFormat);
-            var destinationName = destination.ToDisplayString(TypeFormat);
-            _registrations.Append("            global::AutoMapSharp.Generated.GeneratedMapRegistry.Register(new global::AutoMapSharp.Generated.GeneratedMap<")
-                .Append(sourceName).Append(", ").Append(destinationName).Append(">(Map").Append(index)
-                .Append(", global::System.Array.Empty<string>(), global::System.Type.EmptyTypes, global::System.Type.EmptyTypes, global::System.Type.EmptyTypes));\n");
-            _methods.AppendLine();
-            _methods.Append("        private static ").Append(destinationName).Append(" Map").Append(index).Append('(')
-                .Append(sourceName).Append(" source, ").Append(destinationName).AppendLine(" destination, bool useDestination, global::AutoMapSharp.ResolutionContext context, global::AutoMapSharp.Generated.GeneratedMapState state)");
-            _methods.AppendLine("        {");
-            _methods.Append("            throw new global::AutoMapSharp.Exceptions.AutoMapSharpMappingException(\"Cannot create an instance of abstract type '").Append(destination.ToDisplayString())
-                .Append("'. Use Include, ConstructUsing or a concrete destination type.\", typeof(").Append(sourceName).Append("), typeof(").Append(destinationName).AppendLine("), null);");
-            _methods.AppendLine("        }");
-        }
-
         private static bool HasChainCall(InvocationExpressionSyntax defineMap, string methodName)
         {
             SyntaxNode current = defineMap;
             while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
             {
+                if (access.Name.Identifier.Text == "ReverseMap") break;
                 if (access.Name.Identifier.Text == methodName) return true;
                 current = call;
             }
@@ -330,6 +313,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             SyntaxNode current = info.Invocation;
             while (current.Parent is MemberAccessExpressionSyntax access && access.Parent is InvocationExpressionSyntax call)
             {
+                if (access.Name.Identifier.Text == "ReverseMap") break;
                 var method = _compilation.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol as IMethodSymbol;
                 if (method?.Name == "IncludeAllDerived") info.IncludeAllDerived = true;
                 if (method?.Name == "IncludeBase" && method.TypeArguments.Length == 2 &&
@@ -341,11 +325,14 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
             }
         }
 
-        private Dictionary<string, string> ResolveEffectiveRules(MapInfo info, Dictionary<string, MapInfo> definitions, HashSet<string> visiting)
+        private Dictionary<string, string> ResolveEffectiveRules(MapInfo info, Dictionary<string, MapInfo> definitions, HashSet<string> visiting,
+            Dictionary<string, Dictionary<string, string>> resolved)
         {
             if (info.UnsupportedReason != null) throw new NotGeneratable(info.UnsupportedReason);
+            if (resolved.TryGetValue(info.Key, out var cached)) return cached;
             if (!visiting.Add(info.Key)) throw new NotGeneratable("IncludeBase forms a cycle");
 
+            // Same order as FrozenConfiguration.BuildEffective: explicit IncludeBase in call order, then IncludeAllDerived bases in definition order; own rules last.
             var bases = new List<string>(info.IncludeBases.Select(b => b.Source + "->" + b.Destination));
             foreach (var possibleBase in definitions.Values)
             {
@@ -365,7 +352,7 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
 
                 try
                 {
-                    foreach (var rule in ResolveEffectiveRules(baseInfo, definitions, visiting)) result[rule.Key] = rule.Value;
+                    foreach (var rule in ResolveEffectiveRules(baseInfo, definitions, visiting, resolved)) result[rule.Key] = rule.Value;
                 }
                 catch (NotGeneratable ex)
                 {
@@ -376,13 +363,15 @@ public sealed class AutoMapSharpGenerator : IIncrementalGenerator
 
             foreach (var rule in info.Rules) result[rule.Key] = rule.Value;
             visiting.Remove(info.Key);
+            // Shared between maps: read only.
+            resolved[info.Key] = result;
             return result;
         }
 
         private bool IsImplicitlyAssignable(ITypeSymbol derived, ITypeSymbol baseType)
         {
             var conversion = _compilation.ClassifyConversion(derived, baseType);
-            return conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference);
+            return conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing);
         }
 
         private static void AppendDictionaryHelpers(StringBuilder file)
