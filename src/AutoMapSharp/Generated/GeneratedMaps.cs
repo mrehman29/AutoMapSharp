@@ -270,7 +270,7 @@ public sealed class GeneratedMap<
     private static bool HasOtherOptions(PropertyRule rule, bool constantAllowed) =>
         rule.SourceExpression != null || rule.SourceMemberName != null || rule.CustomResolverType != null || rule.ValueConverterType != null ||
         rule.Condition != null || rule.ValueCondition != null || rule.HasFallbackValue || rule.UseDestinationValue != null ||
-        rule.Transformers.Count > 0 || (!constantAllowed && rule.HasConstantValue);
+        rule.Transformers.Count > 0 || rule.MappingOrder != 0 || (!constantAllowed && rule.HasConstantValue);
 }
 
 /// <summary>

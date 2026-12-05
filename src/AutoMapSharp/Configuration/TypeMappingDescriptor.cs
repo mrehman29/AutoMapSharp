@@ -56,6 +56,12 @@ public sealed class PropertyRule
     /// </summary>
     public Type? ValueConverterType { get; internal set; }
 
+    /// <summary>
+    /// Explicit execution order for this member, set with <c>SetMappingOrder</c>.
+    /// Lower values execute first; defaults to <c>0</c>.
+    /// </summary>
+    public int MappingOrder { get; internal set; }
+
     internal List<Delegate> MemberTransformers = new();
 
     /// <summary>

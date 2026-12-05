@@ -45,7 +45,7 @@ Status values:
 | Members | `ForPath(...)` | `ForPath(...)` | Supported | [ForPath & unflattening](features/forpath-and-unflattening.md) |
 | Members | `ForCtorParam(...)` | `ForCtorParam(...)` | Supported | [Constructors & records](features/constructor-mapping-and-records.md) |
 | Members | `ForSourceMember(..., o => o.DoNotValidate())` | Same | Supported | |
-| Members | `SetMappingOrder(...)` | None | Planned | Members map in declaration order today. Tracked in [#15](https://github.com/mrehman29/AutoMapSharp/issues/15). |
+| Members | `SetMappingOrder(...)` | `SetMappingOrder(...)` | Supported | Negative values run before default (0); positive values run after. [Mapping order](features/set-mapping-order.md) |
 | Members | `ExplicitExpansion()` | `ExplicitExpansion()` | Supported | Projections only |
 | Types | `ConvertUsing(...)` with a function or `ITypeConverter` | Same | Supported | `Convert` takes (source, context) |
 | Types | `ConstructUsing(...)`, with or without the context | Same | Supported | |

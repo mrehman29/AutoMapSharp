@@ -84,6 +84,19 @@ internal sealed class PlanBuilder
         return BuildObject();
     }
 
+    // Stable sort: members with the same MappingOrder keep their declaration order.
+    private IEnumerable<MemberInfo> GetOrderedDestinationMembers()
+    {
+        var members = SourceMemberMatcher.GetDestinationMembers(_destinationType, _map);
+        var map = _map;
+        if (map == null || !map.PropertyRules.Values.Any(r => r.MappingOrder != 0))
+        {
+            return members;
+        }
+
+        return members.OrderBy(m => map.PropertyRules.TryGetValue(m.Name, out var rule) ? rule.MappingOrder : 0);
+    }
+
     private Expression BuildObject()
     {
         var destination = Expression.Variable(_destinationType, "d");
@@ -117,7 +130,7 @@ internal sealed class PlanBuilder
         body.Add(SetStageExpression("BeforeMap"));
         body.Add(OperationCallback(nameof(ResolutionContext.OnBeforeMap), destination));
 
-        foreach (var member in SourceMemberMatcher.GetDestinationMembers(_destinationType, _map))
+        foreach (var member in GetOrderedDestinationMembers())
         {
             if (constructorMembers.Contains(member.Name))
             {

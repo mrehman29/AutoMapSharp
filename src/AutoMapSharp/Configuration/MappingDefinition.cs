@@ -74,6 +74,12 @@ internal sealed class PropertyMappingOptions<TSource, TDestination, TMember> : I
         return this;
     }
 
+    public IPropertyMappingOptions<TSource, TDestination, TMember> SetMappingOrder(int mappingOrder)
+    {
+        _rule.MappingOrder = mappingOrder;
+        return this;
+    }
+
     public IPropertyMappingOptions<TSource, TDestination, TMember> PreCondition(Func<TSource, bool> condition) => If(condition);
 
     public IPropertyMappingOptions<TSource, TDestination, TMember> PreCondition(Func<TSource, TDestination, bool> condition) => If(condition);
