@@ -327,4 +327,50 @@ public class SourceGeneratorTests
         Assert.Throws<AutoMapSharp.Exceptions.AutoMapSharpMappingException>(() =>
             engine.Map<ConcreteBaseSource, ConcreteBaseDestination>(new ConcreteBaseSource { Name = "base" }));
     }
+
+    public class Ticket { public int Id { get; set; } public string Title { get; set; } = ""; }
+    public class TicketDto { public int Id { get; set; } public string Title { get; set; } = ""; }
+
+    // Listed first, so the generator emits code for Ticket -> TicketDto from this plain definition.
+    public class PlainTicketModule : MappingModule
+    {
+        public PlainTicketModule()
+        {
+            DefineMap<Ticket, TicketDto>();
+        }
+    }
+
+    public class OrderedTicketModule : MappingModule
+    {
+        public OrderedTicketModule()
+        {
+            DefineMap<Ticket, TicketDto>().ForProperty(d => d.Title, o => o.SetMappingOrder(1));
+        }
+    }
+
+    [Fact]
+    public void PlainTicketMap_UsesGeneratedCode()
+    {
+        var engine = new MapEngine(new PlainTicketModule());
+
+        var info = engine.GetPlanInfo(typeof(Ticket), typeof(TicketDto));
+
+        Assert.Equal(GeneratedEnabled ? MapPlanKind.Generated : MapPlanKind.Compiled, info.Kind);
+    }
+
+    [Fact]
+    public void GeneratedCode_IsRejected_WhenRuntimeConfigurationSetsMappingOrder()
+    {
+        // The generated code for Ticket -> TicketDto comes from PlainTicketModule and maps members in declaration order.
+        // OrderedTicketModule sets SetMappingOrder on the same pair, so the engine must use its own plan instead.
+        var engine = new MapEngine(new OrderedTicketModule());
+
+        var info = engine.GetPlanInfo(typeof(Ticket), typeof(TicketDto));
+        var dto = engine.Map<Ticket, TicketDto>(new Ticket { Id = 3, Title = "Bug" });
+
+        Assert.NotEqual(MapPlanKind.Generated, info.Kind);
+        Assert.Contains(GeneratedEnabled ? "configured differently" : "disabled", info.Reason);
+        Assert.Equal(3, dto.Id);
+        Assert.Equal("Bug", dto.Title);
+    }
 }
