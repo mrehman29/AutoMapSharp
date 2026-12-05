@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -45,6 +46,10 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
     private readonly Lazy<Func<TSource, ResolutionContext, TDestination>?> _converter;
     private readonly Lazy<MapperHolder?> _selfRedirect;
     private readonly ConcurrentDictionary<Type, MapperHolder?> _dispatch = new();
+    private readonly ConcurrentDictionary<(Type Source, Type Destination), MapperHolder?> _destinationDispatch = new();
+    private readonly Func<Type, MapperHolder?> _resolveDispatch;
+    private readonly Func<(Type Source, Type Destination), MapperHolder?> _resolveDestinationDispatch;
+    private static readonly bool DestinationIsReference = !typeof(TDestination).IsValueType;
     private readonly bool _canDispatch;
 
     public MapperHolder(MapEngine engine, TypeMappingDescriptor? map)
@@ -54,7 +59,9 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
         _plan = new Lazy<Func<TSource, TDestination, bool, ResolutionContext, TDestination>>(
             () => BuildPlan(engine, map), LazyThreadSafetyMode.ExecutionAndPublication);
         _converter = new Lazy<Func<TSource, ResolutionContext, TDestination>?>(BuildConverter, LazyThreadSafetyMode.ExecutionAndPublication);
-        _selfRedirect = new Lazy<MapperHolder?>(() => ResolveDispatch(typeof(TSource)), LazyThreadSafetyMode.ExecutionAndPublication);
+        _resolveDispatch = runtimeType => ResolveDispatch(runtimeType, null);
+        _resolveDestinationDispatch = key => ResolveDispatch(key.Source, key.Destination);
+        _selfRedirect = new Lazy<MapperHolder?>(() => ResolveDispatch(typeof(TSource), null), LazyThreadSafetyMode.ExecutionAndPublication);
         _canDispatch = !typeof(TSource).IsValueType && !typeof(TSource).IsSealed;
     }
 
@@ -69,18 +76,31 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
             return useDestination ? destination : default!;
         }
 
+        MapperHolder? target;
         if (_canDispatch)
         {
             var runtimeType = source.GetType();
-            var target = runtimeType == typeof(TSource) ? _selfRedirect.Value : _dispatch.GetOrAdd(runtimeType, ResolveDispatch);
-            if (target != null)
-            {
-                return (TDestination)target.MapObject(source, destination, useDestination, context)!;
-            }
+            target = runtimeType == typeof(TSource) ? _selfRedirect.Value : _dispatch.GetOrAdd(runtimeType, _resolveDispatch);
         }
-        else if (_selfRedirect.Value is { } redirect)
+        else
         {
-            return (TDestination)redirect.MapObject(source, destination, useDestination, context)!;
+            target = _selfRedirect.Value;
+        }
+
+        if (target != null && useDestination && DestinationIsReference && destination is not null &&
+            !target.DestinationType.IsInstanceOfType(destination))
+        {
+            // destination is a TDestination here: every caller passes a TDestination-typed value, and MapObject turns other objects into null.
+            System.Diagnostics.Debug.Assert(destination is TDestination);
+
+            // An existing destination must be mapped in place: pick the most specific map whose destination type it is.
+            var runtimeSource = _canDispatch ? source.GetType() : typeof(TSource);
+            target = _destinationDispatch.GetOrAdd((runtimeSource, destination.GetType()), _resolveDestinationDispatch);
+        }
+
+        if (target != null)
+        {
+            return (TDestination)target.MapObject(source, destination, useDestination, context)!;
         }
 
         try
@@ -177,58 +197,50 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
         return Map((TSource)source!, typedDestination, useDestination && destination != null, context);
     }
 
-    private MapperHolder? ResolveDispatch(Type runtimeType)
+    private MapperHolder? ResolveDispatch(Type runtimeType, Type? existingDestination)
     {
         var config = _engine.Configuration;
+
+        bool Fits(Type candidateDestination) => existingDestination == null || candidateDestination.IsAssignableFrom(existingDestination);
 
         if (runtimeType != typeof(TSource))
         {
             if (_map != null)
             {
-                (Type DerivedSource, Type DerivedDestination)? best = null;
-                var bestSourceDepth = -1;
-                var bestDestinationDepth = -1;
+                var matches = new List<(Type Source, Type Destination)>();
                 foreach (var pair in _map.IncludedDerivedTypes)
                 {
-                    if (pair.DerivedSource.IsAssignableFrom(runtimeType) && typeof(TDestination).IsAssignableFrom(pair.DerivedDestination))
+                    if (pair.DerivedSource.IsAssignableFrom(runtimeType) && typeof(TDestination).IsAssignableFrom(pair.DerivedDestination) && Fits(pair.DerivedDestination))
                     {
-                        var sourceDepth = Depth(pair.DerivedSource);
-                        var destinationDepth = Depth(pair.DerivedDestination);
-                        if (sourceDepth > bestSourceDepth || (sourceDepth == bestSourceDepth && destinationDepth > bestDestinationDepth))
-                        {
-                            best = pair;
-                            bestSourceDepth = sourceDepth;
-                            bestDestinationDepth = destinationDepth;
-                        }
+                        matches.Add((pair.DerivedSource, pair.DerivedDestination));
                     }
                 }
 
-                if (best is { } match) return _engine.GetHolder(match.DerivedSource, match.DerivedDestination);
+                if (MostSpecific(matches) is { } match) return _engine.GetHolder(match.Source, match.Destination);
             }
 
-            if (config.Contains(runtimeType, typeof(TDestination)))
+            if (Fits(typeof(TDestination)) && config.Contains(runtimeType, typeof(TDestination)))
             {
                 return _engine.GetHolder(runtimeType, typeof(TDestination));
             }
 
             if (_map?.IncludeAllDerivedTypes == true)
             {
-                var closest = config.Maps
+                var candidates = config.Maps
                     .Where(m => m.SourceType != typeof(TSource) &&
                                 m.SourceType.IsAssignableFrom(runtimeType) &&
                                 typeof(TDestination).IsAssignableFrom(m.DestinationType) &&
-                                !m.DestinationType.IsAbstract && !m.DestinationType.IsInterface)
-                    .OrderByDescending(m => Depth(m.SourceType))
-                    .ThenByDescending(m => Depth(m.DestinationType))
-                    .FirstOrDefault();
-                if (closest != null)
+                                !m.DestinationType.IsAbstract && !m.DestinationType.IsInterface && Fits(m.DestinationType))
+                    .Select(m => (m.SourceType, m.DestinationType))
+                    .ToList();
+                if (MostSpecific(candidates) is { } closest)
                 {
-                    return _engine.GetHolder(closest.SourceType, closest.DestinationType);
+                    return _engine.GetHolder(closest.Source, closest.Destination);
                 }
             }
         }
 
-        if (_map?.AsType is { } asType)
+        if (_map?.AsType is { } asType && Fits(asType))
         {
             return _engine.GetHolder(typeof(TSource), asType);
         }
@@ -240,6 +252,7 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
                 typeof(TDestination).IsAssignableFrom(m.DestinationType) &&
                 !m.DestinationType.IsAbstract &&
                 !m.DestinationType.IsInterface &&
+                Fits(m.DestinationType) &&
                 !(m.SourceType == typeof(TSource) && m.DestinationType == typeof(TDestination)));
 
             if (candidate != null)
@@ -256,6 +269,23 @@ internal sealed class MapperHolder<TSource, TDestination> : MapperHolder
         var depth = 0;
         for (var current = type.BaseType; current != null; current = current.BaseType) depth++;
         return depth;
+    }
+
+    /// <summary>
+    /// The most specific pair: a strictly more derived source (classes or interfaces) wins first, then the deeper source class,
+    /// then a strictly more derived destination, then the deeper destination class; remaining ties keep registration order.
+    /// </summary>
+    private static (Type Source, Type Destination)? MostSpecific(List<(Type Source, Type Destination)> matches)
+    {
+        if (matches.Count <= 1) return matches.Count == 0 ? null : matches[0];
+        IEnumerable<(Type Source, Type Destination)> set = matches;
+        set = set.Where(p => !matches.Any(q => q.Source != p.Source && p.Source.IsAssignableFrom(q.Source))).ToList();
+        var maxSource = set.Max(p => Depth(p.Source));
+        set = set.Where(p => Depth(p.Source) == maxSource).ToList();
+        var remaining = set.ToList();
+        set = remaining.Where(p => !remaining.Any(q => q.Destination != p.Destination && p.Destination.IsAssignableFrom(q.Destination))).ToList();
+        var maxDestination = set.Max(p => Depth(p.Destination));
+        return set.First(p => Depth(p.Destination) == maxDestination);
     }
 
     private Func<TSource, ResolutionContext, TDestination>? BuildConverter()
