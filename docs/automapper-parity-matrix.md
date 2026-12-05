@@ -33,7 +33,7 @@ Status values:
 | Conventions | Flattening and `GetX()` methods | Same | Supported | [Object flattening](features/object-flattening.md) |
 | Members | `ForMember(d => d.X, o => o.MapFrom(s => ...))` | `ForProperty(d => d.X, o => o.MapSource(s => ...))` | Supported | Null-safe member chains |
 | Members | `MapFrom<TResolver>()` with `IValueResolver` | `MapWith<TResolver>()` with `IPropertyResolver` | Supported | `Resolve` has no destination member parameter. [Resolvers](features/custom-property-resolvers.md) |
-| Members | `IMemberValueResolver` | None | Partial | Use `IPropertyResolver`, which receives the whole source, or `IValueConverter`. Tracked in [#16](https://github.com/mrehman29/AutoMapSharp/issues/16). |
+| Members | `IMemberValueResolver` | `MapWith<TResolver, TSourceMember>(s => ...)` | Supported | `destMember` receives the existing property's current value when readable. It receives `default` for a new destination, constructor-backed property, or `ForPath`, including when mapping onto an existing destination. Generated maps fall back to runtime plans, including the Native AOT limitation (AMS100). |
 | Members | `Ignore()` | `Skip()` | Supported | |
 | Members | `Condition(...)` | `If(...)` | Supported | Overloads receive the new value and the current value. [Conditions](features/conditional-mapping-and-fallbacks.md) |
 | Members | `PreCondition(...)` | `PreCondition(...)` | Supported | Skips the resolver too |

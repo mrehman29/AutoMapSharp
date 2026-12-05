@@ -44,6 +44,10 @@ public interface IPropertyMappingOptions<TSource, TDestination, TMember>
     IPropertyMappingOptions<TSource, TDestination, TMember> MapWith<TResolver>()
         where TResolver : IPropertyResolver<TSource, TDestination, TMember>;
 
+    /// <summary>Maps this property using a resolver fed by the specified source member.</summary>
+    IPropertyMappingOptions<TSource, TDestination, TMember> MapWith<TResolver, TSourceMember>(Expression<Func<TSource, TSourceMember>> sourceMember)
+        where TResolver : IMemberValueResolver<TSource, TDestination, TSourceMember, TMember>;
+
     /// <summary>
     /// Maps this destination property using a custom resolver of the specified type.
     /// </summary>
@@ -142,6 +146,10 @@ public interface ISourceMemberOptions
 /// </summary>
 public interface IPathMappingOptions<TSource, TDestination, TMember>
 {
+    /// <summary>Maps this path using a resolver fed by the specified source member.</summary>
+    IPathMappingOptions<TSource, TDestination, TMember> MapWith<TResolver, TSourceMember>(Expression<Func<TSource, TSourceMember>> sourceMember)
+        where TResolver : IMemberValueResolver<TSource, TDestination, TSourceMember, TMember>;
+
     /// <summary>
     /// Skips mapping this path.
     /// </summary>

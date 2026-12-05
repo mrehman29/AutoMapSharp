@@ -30,7 +30,7 @@ public sealed class PropertyRule
     public object? FallbackValue { get; internal set; }
     /// <summary>True when <see cref="FallbackValue"/> has been set, which distinguishes a configured null from no fallback.</summary>
     public bool HasFallbackValue { get; internal set; }
-    /// <summary>An <see cref="IPropertyResolver{TSource, TDestination, TDestinationMember}"/> type that resolves the value for this member.</summary>
+    /// <summary>An <see cref="IPropertyResolver{TSource, TDestination, TDestinationMember}"/> or <see cref="IMemberValueResolver{TSource, TDestination, TSourceMember, TDestinationMember}"/> type that resolves this member.</summary>
     public Type? CustomResolverType { get; internal set; }
     /// <summary>True when the member is only included in a projection if it is requested explicitly in <c>ProjectOnto</c>.</summary>
     public bool ExplicitExpansion { get; internal set; }

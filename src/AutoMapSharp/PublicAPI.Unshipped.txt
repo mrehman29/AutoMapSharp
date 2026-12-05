@@ -1,4 +1,8 @@
 #nullable enable
+AutoMapSharp.IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>
+AutoMapSharp.IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>.Resolve(TSource source, TDestination destination, TSourceMember sourceMember, TDestMember destMember, AutoMapSharp.ResolutionContext! context) -> TDestMember
+AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.MapWith<TResolver, TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.MapWith<TResolver, TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.AllowNullCollections(bool allow = true) -> AutoMapSharp.Configuration.IMappingDefinition!
