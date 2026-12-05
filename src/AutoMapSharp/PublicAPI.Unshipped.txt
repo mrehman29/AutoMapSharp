@@ -9,6 +9,8 @@ AutoMapSharp.Configuration.IMappingDefinition.AllowNullCollections(bool allow = 
 AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeMembers(params System.Linq.Expressions.Expression<System.Func<TSource, object?>!>![]! memberExpressions) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
+AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.SetMappingOrder(int mappingOrder) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.PropertyRule.MappingOrder.get -> int
 AutoMapSharp.Configuration.IMemberOptions.DoNotUseDestinationValue() -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IMemberOptions.Fallback(object? fallbackValue) -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!

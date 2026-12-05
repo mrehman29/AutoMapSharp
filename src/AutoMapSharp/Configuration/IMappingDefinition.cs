@@ -105,6 +105,13 @@ public interface IPropertyMappingOptions<TSource, TDestination, TMember>
     /// Transforms the final value of this member. Runs after module-level value transformers.
     /// </summary>
     IPropertyMappingOptions<TSource, TDestination, TMember> AddTransform(Func<TMember, TMember> transformer);
+
+    /// <summary>
+    /// Sets the execution order for mapping this member. Members with lower values are mapped first;
+    /// members without an explicit order default to <c>0</c> and preserve their declaration order.
+    /// </summary>
+    /// <param name="mappingOrder">The sort order for this member (negative, zero, or positive).</param>
+    IPropertyMappingOptions<TSource, TDestination, TMember> SetMappingOrder(int mappingOrder);
 }
 
 /// <summary>
