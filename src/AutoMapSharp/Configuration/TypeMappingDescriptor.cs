@@ -62,7 +62,7 @@ public sealed class PropertyRule
     /// </summary>
     public int MappingOrder { get; internal set; }
 
-    internal readonly List<Delegate> MemberTransformers = new();
+    internal List<Delegate> MemberTransformers = new();
 
     /// <summary>
     /// Transformers for this member only, applied after module-level transformers.
