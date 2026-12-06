@@ -31,6 +31,8 @@ The source generator and the compile-time analyzers are not separate packages. T
 
 ## Releasing a version
 
+> Patch releases of the 1.0 line (`1.0.1`, `1.0.2`, ...) are made from the `1.0.x` maintenance branch. Follow the [Hotfix Release Procedure](hotfix-release-procedure.md) for those.
+
 1. Update `<Version>` in `Directory.Build.props`.
 2. Add a section for the version to `CHANGELOG.md`.
 3. Merge to `main`.

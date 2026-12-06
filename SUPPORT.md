@@ -29,7 +29,7 @@ Do **not** open a public issue. Follow the private reporting process in [SECURIT
 
 | Version | Status |
 | :--- | :--- |
-| `1.0.x` | Current GA release line; actively maintained with bug fixes and security patches. |
+| `1.0.x` | Current GA release line; actively maintained with bug fixes and security patches, released as patch versions from the `1.0.x` branch (see the [Hotfix Release Procedure](docs/deployment/hotfix-release-procedure.md)). |
 | Older previews (`< 1.0.0`) | Unsupported after v1.0.0 GA; until GA, use the latest available preview build. |
 
 > **Note:** This policy formally takes effect with the v1.0.0 GA release. Until then, please report issues against the latest available preview build.

@@ -85,6 +85,7 @@ Changes to analyzer diagnostics (new, changed, or removed rules) must be recorde
 1. Fork the repository (or create a branch if you have write access). Suggested branch names: `feature/<issue>_<short_description>` or `fix/<issue>_<short_description>`.
 2. Make focused changes with clear commit messages.
 3. Open a pull request against `main` that links the related issue (for example, `Fixes #123`) and describes what changed, why, and how it was tested.
+4. Fixes for the `1.0.x` maintenance line are backported to the `1.0.x` branch by pull request. See the [Hotfix Release Procedure](docs/deployment/hotfix-release-procedure.md) for the backport, versioning and package-validation rules.
 
 ### PR checklist
 
