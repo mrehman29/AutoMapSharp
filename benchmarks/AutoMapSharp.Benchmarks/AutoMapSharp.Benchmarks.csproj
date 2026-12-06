@@ -8,9 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet" Version="0.14.0" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
     <!-- Comparison baselines. AutoMapper 15+ is commercially licensed; see README in this folder. -->
-    <PackageReference Include="AutoMapper" Version="16.3.0" />
+    <PackageReference Include="AutoMapper" Version="17.0.0" />
     <PackageReference Include="Mapster" Version="10.0.14" />
   </ItemGroup>
 
