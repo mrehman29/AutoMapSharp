@@ -20,7 +20,7 @@ Fixes #
 - [ ] `dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build`
 - [ ] `AUTOMAPSHARP_PREFER_INTERPRETATION=1 dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build`
 - [ ] `AUTOMAPSHARP_DISABLE_GENERATED=1 dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build`
-- [ ] `./scripts/pack-and-test.sh` (if packaging, generators, analyzers, or public APIs changed)
+- [ ] `./scripts/pack-and-test.sh`
 
 ## Checklist
 
