@@ -1,0 +1,58 @@
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    # Explicit list of nuget.org-restored projects with direct PackageReferences.
+    # Excludes samples/AutoMapSharp.Sample.Web and tests/AutoMapSharp.IntegrationTests.NugetConsumer,
+    # whose local nuget.config files reference ../../artifacts/packages (absent on a fresh clone -> NU1301).
+    directories:
+      - "/src/AutoMapSharp"
+      - "/src/AutoMapSharp.Analyzers"
+      - "/src/AutoMapSharp.Collections"
+      - "/src/AutoMapSharp.Extensions.DependencyInjection"
+      - "/src/AutoMapSharp.Generators"
+      - "/src/AutoMapSharp.MigrationAnalyzer"
+      - "/tests/AutoMapSharp.Tests"
+      - "/benchmarks/AutoMapSharp.Benchmarks"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: "main"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "nuget"
+    groups:
+      roslyn-analyzers:
+        patterns:
+          - "Microsoft.CodeAnalysis.*"
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
+      testing:
+        patterns:
+          - "Microsoft.NET.Test.Sdk"
+          - "xunit*"
+      benchmarks:
+        patterns:
+          - "BenchmarkDotNet"
+          - "AutoMapper"
+          - "Mapster"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "UTC"
+    target-branch: "main"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    groups:
+      actions:
+        patterns:
+          - "*"
