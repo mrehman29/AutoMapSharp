@@ -37,4 +37,14 @@ public static class DiagnosticDescriptors
         isEnabledByDefault: true,
         description: "Self-referencing or cyclic relational object graphs require MaxDepth or PreserveReferences to avoid recursion.",
         helpLinkUri: HelpLinkBase + "#ams003-potential-circular-reference");
+
+    public static readonly DiagnosticDescriptor UnmappedSourceMember = new(
+        id: "AMS004",
+        title: "Unmapped source member",
+        messageFormat: "Source member '{0}' on type '{1}' is not mapped to destination '{2}' and is not configured with ForSourceMember(..., DoNotValidate())",
+        category: UsageCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "When MemberList.Source validation is enabled, all source members should be mapped or explicitly excluded with DoNotValidate().",
+        helpLinkUri: HelpLinkBase + "#ams004-unmapped-source-member");
 }

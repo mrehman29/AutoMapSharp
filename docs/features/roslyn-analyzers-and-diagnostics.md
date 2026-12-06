@@ -11,6 +11,7 @@ AutoMapSharp ships with first-party Roslyn diagnostic analyzers that inspect you
 | **`AMS001`** | **Warning** | Usage | Destination property has no mapping source and is not configured with `.Skip()`. |
 | **`AMS002`** | **Error** | Usage | Source and destination property types are incompatible with no registered converter. |
 | **`AMS003`** | **Warning** | Design | Recursive or circular object graph detected without `.MaxDepth()` or `.PreserveReferences()`. |
+| **`AMS004`** | **Warning** | Usage | Source member is unused when `.ValidateMembers(MemberList.Source)` is enabled. |
 
 ---
 
@@ -129,6 +130,27 @@ DefineMap<Employee, EmployeeDto>()
     .PreserveReferences();
 ```
 
+### `AMS004`: Unmapped Source Member
+
+With `MemberList.Source`, every readable source member must be consumed by a destination mapping. An unused member produces AMS004.
+
+```csharp
+public class User { public string Name { get; set; } = ""; public string LegacyCode { get; set; } = ""; }
+public class UserDto { public string Name { get; set; } = ""; }
+
+DefineMap<User, UserDto>().ValidateMembers(MemberList.Source);
+```
+
+Map the member or explicitly exclude it from validation:
+
+```csharp
+DefineMap<User, UserDto>()
+    .ValidateMembers(MemberList.Source)
+    .ForSourceMember(src => src.LegacyCode, opt => opt.DoNotValidate());
+```
+
+The IDE quick fix adds the `ForSourceMember` exclusion.
+
 ---
 
 ## How AMS001 matches members
@@ -151,7 +173,7 @@ To turn AutoMapSharp analyzer warnings into compilation errors in continuous int
 ```xml
 <PropertyGroup>
   <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-  <WarningsAsErrors>$(WarningsAsErrors);AMS001;AMS003</WarningsAsErrors>
+  <WarningsAsErrors>$(WarningsAsErrors);AMS001;AMS003;AMS004</WarningsAsErrors>
 </PropertyGroup>
 ```
 

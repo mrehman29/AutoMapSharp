@@ -65,6 +65,7 @@ public class RemediationPhase13ConsumerTests
     public class Wide { public string Name { get; set; } = ""; public string Unused { get; set; } = ""; }
     public class Narrow { public string Name { get; set; } = ""; }
 
+    #pragma warning disable AMS004
     [Fact]
     public void Package_ValidationWithMemberListSource()
     {
@@ -74,4 +75,5 @@ public class RemediationPhase13ConsumerTests
 
         Assert.Equal(new[] { "Unused" }, error.UnmappedSourceMembers);
     }
+    #pragma warning restore AMS004
 }

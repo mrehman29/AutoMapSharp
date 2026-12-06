@@ -4,6 +4,7 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 
 ## 1.0.0 (unreleased)
 
+- Added AMS004 for unused source members when source member validation is enabled, with an IDE exclusion fix.
 - Expanded source generator coverage for Native AOT polymorphic hierarchies and typed dictionary member key/value conversions.
 - `Include` dispatch selects the most-derived matching type regardless of registration order.
 - Mapping into an existing destination with a derived source now maps into that destination using the most specific compatible `Include`/`IncludeAllDerived` map, instead of allocating a new object.

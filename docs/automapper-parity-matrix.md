@@ -78,5 +78,5 @@ Status values:
 | Ecosystem | `AutoMapper.Extensions.ExpressionMapping` | None | Not planned | |
 | Platform | Native AOT | Supported for generated maps | Partial | Generated polymorphic hierarchies and typed dictionary members are covered; runtime-only maps remain unsupported. [Native AOT](features/native-aot-and-trimming.md). |
 | Tooling | None | Source generator for eligible maps | Supported | [Source generator](features/source-generator.md) |
-| Tooling | None | Roslyn analyzers AMS001 to AMS003 | Supported | Share name matching with the engine |
+| Tooling | None | Roslyn analyzers AMS001 to AMS004 | Supported | Share name matching with the engine |
 | Tooling | None | Migration analyzer and CLI | Supported | [Migration guide](../MIGRATION_GUIDE.md) |

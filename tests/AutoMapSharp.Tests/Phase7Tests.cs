@@ -17,6 +17,38 @@ namespace AutoMapSharp.Tests;
 
 public class Phase7Tests
 {
+    [Fact]
+    public async Task AMS004_EmitsDiagnostic_WhenSourceMemberIsUnmapped()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Used { get; set; } public int Extra { get; set; } }
+public class D { public int Used { get; set; } }
+public class M : MappingModule { public M() { DefineMap<S, D>().ValidateMembers(MemberList.Source); } }";
+        var diagnostics = await RunAnalyzerAsync(new MappingConfigurationAnalyzer(), code);
+        Assert.Contains(diagnostics, d => d.Id == "AMS004" && d.GetMessage().Contains("Extra"));
+    }
+
+    [Fact]
+    public async Task AMS004_DoesNotEmit_WhenSourceMemberIsExcluded()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Used { get; set; } public int Extra { get; set; } }
+public class D { public int Used { get; set; } }
+public class M : MappingModule { public M() { DefineMap<S, D>().ValidateMembers(MemberList.Source).ForSourceMember(s => s.Extra, o => o.DoNotValidate()); } }";
+        var diagnostics = await RunAnalyzerAsync(new MappingConfigurationAnalyzer(), code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS004");
+    }
+
+    [Fact]
+    public async Task AMS001_DoesNotEmit_WhenMemberListIsSourceOrNone()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Used { get; set; } }
+public class D { public int Used { get; set; } public int Extra { get; set; } }
+public class M : MappingModule { public M() { DefineMap<S, D>().ValidateMembers(MemberList.Source); DefineMap<S, D>().ValidateMembers(MemberList.None); } }";
+        var diagnostics = await RunAnalyzerAsync(new MappingConfigurationAnalyzer(), code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AMS001");
+    }
     private static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
         DiagnosticAnalyzer analyzer,
         string sourceCode)
