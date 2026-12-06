@@ -198,6 +198,10 @@ public sealed class GeneratedMap<
         if (map.CtorParamRules.Count > 0) return "the map uses ForCtorParam";
         if (map.AsType != null) return "the map uses As<T>()";
 
+        if ((typeof(TDestination).IsAbstract || typeof(TDestination).IsInterface) &&
+            map.IncludedDerivedTypes.Count == 0 && !map.IncludeAllDerivedTypes)
+            return "the destination is abstract without Include or IncludeAllDerived";
+
         var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in _members)
         {
