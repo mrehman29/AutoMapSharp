@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup Condition="'$(EnablePackageValidation)' == 'true'">
+    <!-- Validate against the 1.0.0 GA baseline on NuGet.org once Version moves past 1.0.0.
+         Pass -p:PackageValidationBaselineVersion=1.0.0 to force baseline checks on 1.0.0,
+         or -p:DisablePackageBaselineValidation=true for offline/airgapped packs. -->
+    <PackageValidationBaselineVersion Condition="'$(PackageValidationBaselineVersion)' == '' And '$(Version)' != '1.0.0' And '$(DisablePackageBaselineValidation)' != 'true'">1.0.0</PackageValidationBaselineVersion>
+  </PropertyGroup>
+</Project>
