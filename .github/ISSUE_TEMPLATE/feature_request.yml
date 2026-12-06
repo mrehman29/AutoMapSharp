@@ -1,0 +1,71 @@
+name: Feature Request
+description: Propose a new feature, API addition, analyzer, or enhancement for AutoMapSharp.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting an improvement to AutoMapSharp!
+        Note: Breaking changes to the public API are not accepted in `1.x` without prior discussion (see `CONTRIBUTING.md`).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Component
+      description: Which part of AutoMapSharp does this proposal affect?
+      multiple: true
+      options:
+        - AutoMapSharp (Core runtime / expression mapper)
+        - AutoMapSharp.Generators (source generator, bundled in AutoMapSharp)
+        - AutoMapSharp.Analyzers (Roslyn analyzers & code fixes, bundled in AutoMapSharp)
+        - AutoMapSharp.Collections (NuGet package)
+        - AutoMapSharp.Extensions.DependencyInjection (NuGet package)
+        - AutoMapSharp.MigrationAnalyzer (NuGet package)
+        - dotnet-automapsharp-migrate (CLI tool / AutoMapSharp.Cli)
+        - Documentation / Tooling
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Use Cases
+      description: What problem does this solve? Describe the real-world scenario or limitation you are encountering.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_api
+    attributes:
+      label: Proposed Solution / API Design
+      description: Describe the behavior or API you would like to see, including sample C# usage if applicable.
+      render: csharp
+      placeholder: |
+        // Example of how you envision using this feature
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Have you considered any workarounds or alternative designs?
+    validations:
+      required: false
+
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility & AOT Considerations
+      description: Does this impact `netstandard2.0`, Native AOT compatibility, expression interpretation, or existing `1.x` public APIs?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Pre-submission Checks
+      options:
+        - label: I have checked existing issues, `README.md`, and `MIGRATION_GUIDE.md` to confirm this is not already supported or requested.
+          required: true
