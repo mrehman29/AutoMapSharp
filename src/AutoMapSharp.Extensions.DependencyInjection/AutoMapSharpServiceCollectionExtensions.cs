@@ -65,7 +65,7 @@ public sealed class AutoMapSharpOptions
 public static class AutoMapSharpServiceCollectionExtensions
 {
     /// <summary>
-    /// Scans the assemblies for <see cref="MappingModule"/> classes, property resolvers, type converters, value converters and mapping actions,
+    /// Scans the assemblies for <see cref="MappingModule"/> classes, property and member value resolvers, type converters, value converters and mapping actions,
     /// public and internal, and registers <see cref="IMapEngine"/>. Private nested classes are skipped.
     /// </summary>
     public static IServiceCollection AddAutoMapSharp(this IServiceCollection services, params Assembly[] assemblies)
@@ -154,7 +154,7 @@ public static class AutoMapSharpServiceCollectionExtensions
                 {
                     options.ModuleTypes.Add(type);
                 }
-                else if (ImplementsGeneric(type, typeof(IPropertyResolver<,,>)) || ImplementsGeneric(type, typeof(ITypeConverter<,>)) ||
+                else if (ImplementsGeneric(type, typeof(IPropertyResolver<,,>)) || ImplementsGeneric(type, typeof(IMemberValueResolver<,,,>)) || ImplementsGeneric(type, typeof(ITypeConverter<,>)) ||
                          ImplementsGeneric(type, typeof(IValueConverter<,>)) || ImplementsGeneric(type, typeof(IMappingAction<,>)))
                 {
                     services.TryAddTransient(type);

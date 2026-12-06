@@ -12,7 +12,7 @@ DefineMap<OrderForm, Order>()
     .ForPath(d => d.Customer.Address.City, o => o.If(s => s.HasAddress).MapSource(s => s.City));
 ```
 
-The options are `MapSource`, `UseValue`, `If`, `Fallback` and `Skip`.
+The options are `MapSource`, `MapWith<TResolver, TSourceMember>(...)`, `UseValue`, `If`, `Fallback` and `Skip`. A member value resolver receives `default(TMember)` for `destMember` on a path.
 
 * A missing intermediate object, such as `Customer` above, is created with its parameterless constructor.
 * An existing intermediate object is kept and updated, so mapping onto a tracked entity does not replace it.

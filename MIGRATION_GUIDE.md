@@ -25,6 +25,9 @@ AutoMapSharp is an independent, 100% cleanroom open-source object-to-object mapp
 | **Type Converter Config** | `.ConvertUsing<MyConverter>()` | `.ConvertUsing<MyConverter>()` |
 | **Custom Resolvers** | `IValueResolver<TSource, TDest, TMember>` | `IPropertyResolver<TSource, TDest, TMember>` |
 | **Custom Resolver Config**| `.MapFrom<MyResolver>()` | `.MapWith<MyResolver>()` |
+| **Member Value Resolver** | `IMemberValueResolver<TSource, TDest, TSourceMember, TMember>` / `.MapFrom<MyResolver, TSourceMember>(s => s.Prop)` | `IMemberValueResolver<TSource, TDest, TSourceMember, TMember>` / `.MapWith<MyResolver, TSourceMember>(s => s.Prop)` |
+
+`AutoMapperMigrator` diagnostic `AMSMIG005` only rewrites the one-type-argument, zero-argument form `.MapFrom<TResolver>()`. The two-type-argument form `.MapFrom<TResolver, TSourceMember>(s => s.Prop)` requires manual migration to `.MapWith<TResolver, TSourceMember>(s => s.Prop)`.
 | **Lifecycle Hooks** | `.BeforeMap((s, d) => ...)` | `.BeforeMap((s, d) => ...)` |
 | **Validation** | `mapper.ConfigurationProvider.AssertConfigurationIsValid()` | `engine.AssertConfigurationIsValid()` |
 | **DI Registration** | `services.AddAutoMapper(typeof(Program));` | `services.AddAutoMapSharp(typeof(Program));` |

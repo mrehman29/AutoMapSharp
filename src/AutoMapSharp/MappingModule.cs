@@ -27,6 +27,8 @@ public abstract class MappingModule
     private readonly List<string> _destinationSuffixes = new();
     private readonly List<(string Original, string Replacement)> _replacements = new();
     private readonly List<Type> _extensionTypes = new();
+    private readonly List<Action<TypeMappingDescriptor, IMappingDefinition>> _forAllMaps = new();
+    private readonly List<(Func<PropertyRule, bool> Condition, Action<PropertyRule, IMemberOptions> Configuration)> _forAllPropertyMaps = new();
 
     /// <summary>
     /// Gets all registered type mapping descriptors in this module, in the order they were defined.
@@ -80,6 +82,34 @@ public abstract class MappingModule
     internal INamingConvention ModuleSourceNamingConvention => SourceNamingConvention;
     internal INamingConvention ModuleDestinationNamingConvention => DestinationNamingConvention;
     internal bool ModuleAllowNullCollections => AllowNullCollections;
+    internal IReadOnlyList<Action<TypeMappingDescriptor, IMappingDefinition>> ModuleForAllMaps => _forAllMaps;
+    internal IReadOnlyList<(Func<PropertyRule, bool> Condition, Action<PropertyRule, IMemberOptions> Configuration)> ModuleForAllPropertyMaps => _forAllPropertyMaps;
+
+    /// <summary>
+    /// Applies <paramref name="configuration"/> to every map defined in this module. The callback runs once per effective
+    /// map when the <see cref="MapEngine"/> is built (and when an open generic map is closed), after <c>IncludeBase</c>
+    /// rules are merged.
+    /// </summary>
+    /// <param name="configuration">Receives the effective map and a definition that changes it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="configuration"/> is null.</exception>
+    protected void ForAllMaps(Action<TypeMappingDescriptor, IMappingDefinition> configuration)
+    {
+        _forAllMaps.Add(configuration ?? throw new ArgumentNullException(nameof(configuration)));
+    }
+
+    /// <summary>
+    /// Applies <paramref name="configuration"/> to every top-level destination property or field of the maps in this module
+    /// for which <paramref name="condition"/> returns true.
+    /// </summary>
+    /// <param name="condition">Selects the destination members to configure.</param>
+    /// <param name="configuration">Receives the member rule and options that change it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="condition"/> or <paramref name="configuration"/> is null.</exception>
+    protected void ForAllPropertyMaps(Func<PropertyRule, bool> condition, Action<PropertyRule, IMemberOptions> configuration)
+    {
+        if (condition == null) throw new ArgumentNullException(nameof(condition));
+        if (configuration == null) throw new ArgumentNullException(nameof(configuration));
+        _forAllPropertyMaps.Add((condition, configuration));
+    }
 
     /// <summary>
     /// Recognizes prefixes to strip from source member names during matching.

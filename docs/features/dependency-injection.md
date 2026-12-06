@@ -1,6 +1,6 @@
 # Dependency Injection Setup (`AutoMapSharp.Extensions.DependencyInjection`)
 
-AutoMapSharp integrates with `Microsoft.Extensions.DependencyInjection`. It scans assemblies for modules, property resolvers and type converters, and registers `IMapEngine`.
+AutoMapSharp integrates with `Microsoft.Extensions.DependencyInjection`. It scans assemblies for modules, property resolvers, member value resolvers and type converters, and registers `IMapEngine`.
 
 ## 1. Registering
 
@@ -26,7 +26,7 @@ builder.Services.AddAutoMapSharp(options => options
 Scanning registers:
 
 * Every non-abstract `MappingModule`, public or internal, as a singleton.
-* Every `IPropertyResolver<,,>`, `ITypeConverter<,>`, `IValueConverter<,>` and `IMappingAction<,>` implementation as transient, unless you registered it already.
+* Every `IPropertyResolver<,,>`, `IMemberValueResolver<,,,>`, `ITypeConverter<,>`, `IValueConverter<,>` and `IMappingAction<,>` implementation as transient, unless you registered it already.
 
 Private and protected nested classes are skipped, because they are usually local helpers that build their own engine.
 

@@ -5,6 +5,10 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 ## 1.0.0 (unreleased)
 
 - Added AMS004 for unused source members when source member validation is enabled, with an IDE exclusion fix.
+- Expanded source generator coverage for Native AOT polymorphic hierarchies and typed dictionary member key/value conversions.
+- `Include` dispatch selects the most-derived matching type regardless of registration order.
+- Mapping into an existing destination with a derived source now maps into that destination using the most specific compatible `Include`/`IncludeAllDerived` map, instead of allocating a new object.
+- Polymorphic dispatch in `Map` prefers a strictly more derived source type (including interfaces) before comparing destination depth. Projection (`ProjectTo`) dispatch is unchanged.
 
 The first stable release of AutoMapSharp. This section is finalized when the release is tagged.
 
@@ -15,6 +19,9 @@ The first stable release of AutoMapSharp. This section is finalized when the rel
 - **Diagnostics frozen.** AMS001 to AMS003 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
 - **XML documentation.** Every public type and member is documented, and a missing comment now fails the build.
 - **`IncludeMembers`.** `DefineMap<S, D>().IncludeMembers(s => s.Child, ...)` inlines the members of child objects onto the destination, in compiled, interpreted and generated maps, projections, validation and the AMS001/AMS002 analyzers ([#13](https://github.com/mrehman29/AutoMapSharp/issues/13)).
+- **Member value resolvers.** Added `IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>` support for `ForProperty` and `ForPath`.
+- **`SetMappingOrder`.** `ForProperty(d => d.X, o => o.SetMappingOrder(n))` sets the order in which destination members are mapped, so a resolver or condition can read a member mapped before it. Lower values run first, unconfigured members have order 0, and ties keep declaration order ([#15](https://github.com/mrehman29/AutoMapSharp/issues/15)).
+- **`ForAllMaps` and `ForAllPropertyMaps`.** Global hooks on `IMappingConfigurationBuilder` and module-scoped hooks on `MappingModule` apply cross-cutting configuration to every map or to the destination members a predicate selects. `IMappingDefinition` gains `AllowNullCollections`, `BeforeMap` and `AfterMap`, and `IMemberOptions` gains `If`, `PreCondition`, `Fallback`, `UseDestinationValue` and `DoNotUseDestinationValue`. See [Global hooks](docs/features/global-hooks.md) ([#14](https://github.com/mrehman29/AutoMapSharp/issues/14)).
 
 ## 1.0.0-preview.1
 

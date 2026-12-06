@@ -87,6 +87,17 @@ internal sealed class ConfigurationValidator
             {
                 if (rule.IsIgnored || rule.HasConstantValue || rule.CustomResolverType != null)
                 {
+                    if (!rule.IsIgnored && !rule.HasConstantValue && rule.CustomResolverType != null &&
+                        UsesMemberValueResolver(rule, sourceType, destinationType, memberType))
+                    {
+                        if (rule.SourceExpression != null) AddConsumed(rule.SourceExpression, consumedSource);
+                        else if (rule.SourceMemberName != null) consumedSource.Add(rule.SourceMemberName);
+                        else
+                        {
+                            var resolverSource = SourceMemberMatcher.Find(sourceType, member.Name, map);
+                            if (resolverSource != null) consumedSource.Add(resolverSource.Steps[0].Name);
+                        }
+                    }
                     continue;
                 }
 
@@ -167,6 +178,32 @@ internal sealed class ConfigurationValidator
                 ValidateMap(nestedSource, nestedDestination, null, nestedContext);
             }
         }
+    }
+
+    private static bool UsesMemberValueResolver(PropertyRule rule, Type sourceType, Type destinationType, Type memberType)
+    {
+        var resolverType = rule.CustomResolverType!;
+        var interfaces = resolverType.GetInterfaces();
+        var hasMemberResolver = interfaces.Any(i => i.IsGenericType &&
+            i.GetGenericTypeDefinition() == typeof(IMemberValueResolver<,,,>) &&
+            i.GetGenericArguments()[0].IsAssignableFrom(sourceType) &&
+            i.GetGenericArguments()[1].IsAssignableFrom(destinationType) &&
+            (i.GetGenericArguments()[3] == memberType || i.GetGenericArguments()[3].IsAssignableFrom(memberType) || memberType.IsAssignableFrom(i.GetGenericArguments()[3])));
+        if (!hasMemberResolver)
+        {
+            return false;
+        }
+
+        if (rule.SourceExpression != null || rule.SourceMemberName != null)
+        {
+            return true;
+        }
+
+        var hasPropertyResolver = interfaces.Any(i => i.IsGenericType &&
+            i.GetGenericTypeDefinition() == typeof(IPropertyResolver<,,>) &&
+            i.GetGenericArguments()[0].IsAssignableFrom(sourceType) &&
+            i.GetGenericArguments()[1].IsAssignableFrom(destinationType));
+        return !hasPropertyResolver;
     }
 
     /// <summary>

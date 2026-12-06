@@ -30,7 +30,7 @@ public sealed class PropertyRule
     public object? FallbackValue { get; internal set; }
     /// <summary>True when <see cref="FallbackValue"/> has been set, which distinguishes a configured null from no fallback.</summary>
     public bool HasFallbackValue { get; internal set; }
-    /// <summary>An <see cref="IPropertyResolver{TSource, TDestination, TDestinationMember}"/> type that resolves the value for this member.</summary>
+    /// <summary>An <see cref="IPropertyResolver{TSource, TDestination, TDestinationMember}"/> or <see cref="IMemberValueResolver{TSource, TDestination, TSourceMember, TDestinationMember}"/> type that resolves this member.</summary>
     public Type? CustomResolverType { get; internal set; }
     /// <summary>True when the member is only included in a projection if it is requested explicitly in <c>ProjectOnto</c>.</summary>
     public bool ExplicitExpansion { get; internal set; }
@@ -56,7 +56,13 @@ public sealed class PropertyRule
     /// </summary>
     public Type? ValueConverterType { get; internal set; }
 
-    internal readonly List<Delegate> MemberTransformers = new();
+    /// <summary>
+    /// Explicit execution order for this member, set with <c>SetMappingOrder</c>.
+    /// Lower values execute first; defaults to <c>0</c>.
+    /// </summary>
+    public int MappingOrder { get; internal set; }
+
+    internal List<Delegate> MemberTransformers = new();
 
     /// <summary>
     /// Transformers for this member only, applied after module-level transformers.
@@ -71,7 +77,12 @@ public sealed class PropertyRule
         DestinationMember = destinationMember ?? throw new ArgumentNullException(nameof(destinationMember));
     }
 
-    internal PropertyRule Clone() => (PropertyRule)MemberwiseClone();
+    internal PropertyRule Clone()
+    {
+        var copy = (PropertyRule)MemberwiseClone();
+        copy.MemberTransformers = new List<Delegate>(MemberTransformers);
+        return copy;
+    }
 }
 
 /// <summary>

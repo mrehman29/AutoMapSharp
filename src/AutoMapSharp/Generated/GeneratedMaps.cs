@@ -198,6 +198,10 @@ public sealed class GeneratedMap<
         if (map.CtorParamRules.Count > 0) return "the map uses ForCtorParam";
         if (map.AsType != null) return "the map uses As<T>()";
 
+        if ((typeof(TDestination).IsAbstract || typeof(TDestination).IsInterface) &&
+            map.IncludedDerivedTypes.Count == 0 && !map.IncludeAllDerivedTypes)
+            return "the destination is abstract without Include or IncludeAllDerived";
+
         var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in _members)
         {
@@ -270,7 +274,7 @@ public sealed class GeneratedMap<
     private static bool HasOtherOptions(PropertyRule rule, bool constantAllowed) =>
         rule.SourceExpression != null || rule.SourceMemberName != null || rule.CustomResolverType != null || rule.ValueConverterType != null ||
         rule.Condition != null || rule.ValueCondition != null || rule.HasFallbackValue || rule.UseDestinationValue != null ||
-        rule.Transformers.Count > 0 || (!constantAllowed && rule.HasConstantValue);
+        rule.Transformers.Count > 0 || rule.MappingOrder != 0 || (!constantAllowed && rule.HasConstantValue);
 }
 
 /// <summary>

@@ -14,11 +14,13 @@ if (engine.GetPlanInfo(typeof(Order), typeof(OrderDto)).Kind != MapPlanKind.Gene
 ```
 
 Generated maps need no extra project settings. The generated registration carries trimming annotations, so the AOT compiler keeps the metadata the engine uses to check a generated map.
+Polymorphic `Include`/`IncludeBase`/`IncludeAllDerived` hierarchies and typed dictionary members with key/value conversions are supported when their maps are generated.
 
 ## What does not work
 
 * Maps the generator does not emit. They need expression trees, which Native AOT cannot compile reliably. Under Native AOT they fail with an `AutoMapSharpConfigurationException` that names the map and the reason it was not generated.
-* `ProjectOnto`, `BuildExecutionPlan`, dictionary mapping and open generic maps, which are built at run time.
+* A map to an abstract class or interface without `Include` or `IncludeAllDerived`. It is not generated, so under Native AOT it cannot be used, even to map into an existing destination. Add `Include`/`IncludeAllDerived`, or map to a concrete destination type.
+* `ProjectOnto`, `BuildExecutionPlan`, top-level dictionary maps, string-object dictionary members (`IDictionary<string, object>` / `ExpandoObject`), immutable dictionaries and open generic maps, which are built at run time.
 
 ## Trim warnings
 

@@ -77,11 +77,15 @@ When mapping lists of base types (`List<Payment>` $\rightarrow$ `List<PaymentDto
 
 For a source object whose runtime type differs from the map's source type, the engine looks in this order for:
 
-1. An `Include` pair whose source type matches the runtime type.
+1. The most-specific matching `Include` pair. A strictly more derived source type wins first, including interfaces (`ISpecial : IBase` beats `IBase`), then the deeper source class, then a strictly more derived destination type and the deeper destination class. Remaining ties keep registration order.
 2. A map defined exactly for the runtime type and the requested destination type.
 3. When the destination type is abstract or an interface, the first defined map, in definition order, whose source type matches and whose destination type is concrete and assignable.
 
 The choice is made once per runtime type and cached.
+
+When you map into an existing destination object, the engine only considers maps whose destination type that object is, and picks the most specific of them by the same rules. If none fits, the base map maps into the existing object itself. The existing object is always updated in place; a new object is never allocated.
+
+Projections (`ProjectTo`) still order derived pairs by class depth, so the interface rule above applies to `Map` only.
 
 `IncludeBase` copies the base map's member rules, `ForPath` rules, `BeforeMap` and `AfterMap` callbacks, `MaxDepth` and `PreserveReferences`. Base callbacks run before the derived map's own callbacks, in the order they were declared. The base map must be defined, otherwise the engine throws when it is built.
 
