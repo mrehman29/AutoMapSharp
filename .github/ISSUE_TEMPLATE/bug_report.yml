@@ -47,7 +47,7 @@ body:
         - net8.0
         - netstandard2.0
         - Native AOT (net8.0 / net9.0)
-        - Other (specify below)
+        - Other (specify in .NET SDK Version & OS below)
     validations:
       required: true
 
@@ -55,7 +55,7 @@ body:
     id: dotnet_sdk_os
     attributes:
       label: .NET SDK Version & OS
-      description: Output of `dotnet --info` (SDK version, runtime version, OS/architecture).
+      description: Output of `dotnet --info` (SDK version, runtime version, OS/architecture). If you selected "Other" above, also specify your target framework here.
       placeholder: "e.g., .NET SDK 9.0.100, macOS arm64 / Ubuntu 24.04 x64 / Windows 11 x64"
     validations:
       required: false
