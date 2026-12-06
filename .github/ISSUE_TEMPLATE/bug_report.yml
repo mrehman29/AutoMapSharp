@@ -1,0 +1,116 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in AutoMapSharp.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug!
+        - **Security vulnerabilities:** Do **not** open a public issue. Report them privately via [GitHub Security Advisories](https://github.com/mrehman29/AutoMapSharp/security/advisories/new) (see `SECURITY.md`).
+        - **Questions / how-to:** Please check `README.md`, `docs/`, and `MIGRATION_GUIDE.md` first, or open a blank issue prefixed with `[Question]: ` so maintainers can label it `question`.
+
+  - type: dropdown
+    id: components
+    attributes:
+      label: Affected Package / Component
+      description: Select the NuGet package(s), bundled component(s), or .NET tool involved in this issue.
+      multiple: true
+      options:
+        - AutoMapSharp (NuGet package)
+        - AutoMapSharp.Generators (source generator, bundled in AutoMapSharp)
+        - AutoMapSharp.Analyzers (Roslyn analyzers, bundled in AutoMapSharp)
+        - AutoMapSharp.Collections (NuGet package)
+        - AutoMapSharp.Extensions.DependencyInjection (NuGet package)
+        - AutoMapSharp.MigrationAnalyzer (NuGet package)
+        - dotnet-automapsharp-migrate (CLI tool / AutoMapSharp.Cli)
+    validations:
+      required: true
+
+  - type: input
+    id: automapsharp_version
+    attributes:
+      label: AutoMapSharp Version
+      description: Exact NuGet package version or commit SHA (e.g., `1.0.0`).
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target_framework
+    attributes:
+      label: Target Framework & .NET Runtime
+      description: Select the target framework(s) you are building/running against.
+      multiple: true
+      options:
+        - net9.0
+        - net8.0
+        - netstandard2.0
+        - Native AOT (net8.0 / net9.0)
+        - Other (specify below)
+    validations:
+      required: true
+
+  - type: input
+    id: dotnet_sdk_os
+    attributes:
+      label: .NET SDK Version & OS
+      description: Output of `dotnet --info` (SDK version, runtime version, OS/architecture).
+      placeholder: "e.g., .NET SDK 9.0.100, macOS arm64 / Ubuntu 24.04 x64 / Windows 11 x64"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: execution_mode
+    attributes:
+      label: Mapping Execution Mode
+      description: Which mapping execution path was active when the bug occurred?
+      options:
+        - Default (Source Generator when available, compiled fallback otherwise)
+        - Source Generator (bundled in AutoMapSharp)
+        - Expression Interpreter (`AUTOMAPSHARP_PREFER_INTERPRETATION=1` / AOT-safe mode)
+        - Compiled / Reflection Fallback (`AUTOMAPSHARP_DISABLE_GENERATED=1`)
+        - Not sure
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: A clear and concise description of what went wrong.
+      placeholder: Describe the issue...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproducible Example
+      description: Provide a minimal, self-contained C# snippet (types, mapping configuration, and `Map` call) or a link to a minimal repro repository.
+      render: csharp
+      placeholder: |
+        public record Source(int Id, string Name);
+        public record Destination(int Id, string Name);
+
+        // Include mapper configuration / profile and the failing Map call
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened. Include full exception messages, compiler/analyzer diagnostic IDs, and stack traces if applicable.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Pre-submission Checks
+      options:
+        - label: I have searched existing issues and `KNOWN_ISSUES.md` to confirm this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability (security issues must be reported privately per `SECURITY.md`).
+          required: true
