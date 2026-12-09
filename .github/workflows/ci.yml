@@ -51,6 +51,7 @@ jobs:
     # The same suite again with plans run by the expression interpreter, the path used where dynamic code
     # is not available, such as Native AOT. Both paths must behave the same.
     - name: Execute Core Unit Tests (expression interpreter)
+      if: ${{ !cancelled() }}
       env:
         AUTOMAPSHARP_PREFER_INTERPRETATION: "1"
       shell: bash
@@ -64,6 +65,7 @@ jobs:
     # The same suite with the source generator's code ignored, so every map runs on the compiled engine.
     # Comparing both runs proves generated code behaves exactly like compiled plans.
     - name: Execute Core Unit Tests (generated code disabled)
+      if: ${{ !cancelled() }}
       env:
         AUTOMAPSHARP_DISABLE_GENERATED: "1"
       shell: bash

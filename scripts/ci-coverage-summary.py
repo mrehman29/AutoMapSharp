@@ -6,7 +6,6 @@ import os
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections import defaultdict
 from pathlib import Path
 
 MODES = ("default", "interpreter", "no-generated")
@@ -42,7 +41,7 @@ def parse_trx(path):
     return values
 
 
-def parse_reports(paths, diagnostics):
+def parse_reports(paths):
     lines, branches = {}, {}
     packages = set()
     for path in paths:
@@ -63,14 +62,12 @@ def parse_reports(paths, diagnostics):
                         raise ValueError(f"{path}: line missing integer number/hits") from exc
                     key = pname, filename, number
                     lines[key] = max(lines.get(key, 0), hits)
-                    if line.get("branch") == "true":
+                    if (line.get("branch") or "").strip().lower() == "true":
                         condition = line.get("condition-coverage", "")
                         match = re.fullmatch(r"\s*([\d.]+)%\s*\((\d+)\s*/\s*(\d+)\)\s*", condition)
                         if not match:
                             raise ValueError(f"{path}: invalid condition-coverage {condition!r}")
                         covered, total = int(match.group(2)), int(match.group(3))
-                        if line.findall("./conditions/condition"):
-                            covered = sum(1 for c in line.findall("./conditions/condition") if c.get("coverage", "0%").strip().rstrip("%").replace(".", "", 1).isdigit() and float(c.get("coverage", "0%").rstrip("%")) > 0)
                         if key in branches and branches[key][0] != total:
                             raise ValueError(f"{path}: branch total conflicts for {key}")
                         branches[key] = (total, min(total, max(covered, branches.get(key, (total, 0))[1])))
@@ -115,11 +112,21 @@ def build_summary(results_dir, os_name, threshold):
                 ok = False
             else:
                 reports.append(found[0])
-    try:
-        packages = parse_reports(reports, diagnostics) if reports else {}
-    except (ET.ParseError, ValueError) as exc:
-        diagnostics.append(f"Cobertura error: {exc}")
-        packages, ok = {}, False
+    packages = {}
+    valid_reports = []
+    for report in reports:
+        try:
+            parse_reports([report])  # Validate independently so other reports remain usable.
+            valid_reports.append(report)
+        except (ET.ParseError, ValueError) as exc:
+            diagnostics.append(f"Malformed Cobertura: {report}: {exc}")
+            ok = False
+    if valid_reports:
+        try:
+            packages = parse_reports(valid_reports)
+        except (ET.ParseError, ValueError) as exc:
+            diagnostics.append(f"Cobertura merge error: {exc}")
+            packages, ok = {}, False
     core = packages.get("AutoMapSharp")
     if not core or core["lines"] == 0:
         diagnostics.append("AutoMapSharp package missing or has zero lines")
