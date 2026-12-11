@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/mrehman29/AutoMapSharp/security/advisories/new
+    about: Do not open a public issue for security vulnerabilities. Report them privately via GitHub Security Advisories.
+  - name: Support & Documentation
+    url: https://github.com/mrehman29/AutoMapSharp/blob/main/SUPPORT.md
+    about: 'Read SUPPORT.md, README.md, docs/, and MIGRATION_GUIDE.md first. For questions, open a blank issue prefixed with "[Question]: " for maintainer triage.'
