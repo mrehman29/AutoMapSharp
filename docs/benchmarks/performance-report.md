@@ -60,7 +60,7 @@ AutoMapSharp allocates 56 more bytes per call than hand-written code for a flat 
 | List of 1,000 | 14,002.6 µs | 25.3 µs | about 550 times |
 | `MapSource` | 94,400.6 ns | 29.5 ns | about 3,200 times |
 
-CI runs `scripts/check-benchmarks.sh`, which fails when AutoMapSharp is more than 4 times slower than hand-written code in any scenario of the same run.
+CI runs `scripts/check-benchmarks.sh`, which fails when AutoMapSharp is more than 4 times slower than hand-written code in any scenario of the same run. In addition, `.github/workflows/benchmark-regression.yml` tracks `AutoMapSharp` mean execution times on `ubuntu-24.04` x64 (`net8.0`, `ShortRun`, `--filter '*.AutoMapSharp'`) against the committed Linux baseline in [`results/ci-linux-net8-baseline.json`](results/ci-linux-net8-baseline.json) (separate from the Apple M3 Ultra Arm64 measurements on this page) and fails PRs if any scenario regresses by more than 15%.
 
 ## Baseline: original engine against AutoMapper 16.3.0 and Mapster 10.0.14
 

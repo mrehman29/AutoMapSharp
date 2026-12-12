@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-12-12T10:35:00Z",
+  "git_sha": "a89a1816402f1573294897445c557672726441f5",
+  "environment": {
+    "runner_image": "ubuntu-24.04",
+    "architecture": "x64",
+    "dotnet_sdk": "8.0.x",
+    "runtime": ".NET 8.0",
+    "benchmarkdotnet": "0.15.8",
+    "job": "ShortRun",
+    "filter": "*.AutoMapSharp",
+    "generated_code_enabled": true
+  },
+  "unit": "ns",
+  "scenarios": {
+    "FlatMappingBenchmark": {
+      "mean_ns": 33.21
+    },
+    "NestedMappingBenchmark": {
+      "mean_ns": 163.44
+    },
+    "CollectionMappingBenchmark": {
+      "mean_ns": 27780.0
+    },
+    "MapSourceBenchmark": {
+      "mean_ns": 32.8
+    }
+  }
+}
