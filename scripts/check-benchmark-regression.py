@@ -325,30 +325,6 @@ def format_stdout_report(
     return "\n".join(lines)
 
 
-def format_bootstrap_markdown_summary(current: dict[str, Decimal]) -> str:
-    lines = [
-        "## Benchmark Regression Check (BOOTSTRAP VALIDATION)",
-        "",
-        "Initial bootstrap validation: baseline JSON schema and `ubuntu-24.04` `AutoMapSharp` CSV results are valid.",
-        "",
-        "| Scenario | Measured `ubuntu-24.04` `mean_ns` | Status |",
-        "|---|---:|---|",
-    ]
-    for scenario in REQUIRED_SCENARIOS:
-        lines.append(f"| `{scenario}` | {current[scenario]:.2f} | VALID |")
-    lines.append("")
-    return "\n".join(lines)
-
-
-def format_bootstrap_stdout_report(current: dict[str, Decimal]) -> str:
-    lines = [
-        "Benchmark bootstrap validation (ubuntu-24.04 AutoMapSharp mean_ns):",
-    ]
-    for scenario in REQUIRED_SCENARIOS:
-        lines.append(f"  {scenario:28s} mean_ns={current[scenario]:12.2f} ns  [VALID]")
-    return "\n".join(lines)
-
-
 def _write_summaries(
     markdown: str,
     summary_file: Path | None,
