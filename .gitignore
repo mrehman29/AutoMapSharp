@@ -81,3 +81,9 @@ artifacts/
 
 # Internal planning notes. Kept locally, not published.
 BuildPlans/
+
+# DocFX generated documentation
+/docs/_site/
+/docs/api/*.yml
+/docs/api/.manifest
+/docs/obj/

@@ -1,0 +1,112 @@
+- name: Home
+  href: index.md
+- name: Guides
+  items:
+    - name: Overview (README)
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/README.md
+    - name: Core Engine Interface
+      href: features/core-engine-interface.md
+    - name: Fluent Configuration Overview
+      href: features/fluent-configuration-overview.md
+    - name: Inline Configuration
+      href: features/inline-configuration.md
+    - name: Mapping Modules
+      href: features/mapping-modules.md
+    - name: Dependency Injection
+      href: features/dependency-injection.md
+    - name: Attribute Mapping
+      href: features/attribute-mapping.md
+    - name: Source Generator
+      href: features/source-generator.md
+    - name: Source Extension Methods
+      href: features/source-extension-methods.md
+    - name: Collections Mapping
+      href: features/collections-mapping.md
+    - name: Sets and Dictionaries
+      href: features/sets-and-dictionaries.md
+    - name: Object Flattening
+      href: features/object-flattening.md
+    - name: ForPath and Unflattening
+      href: features/forpath-and-unflattening.md
+    - name: Nested Object Mapping
+      href: features/nested-object-mapping.md
+    - name: Polymorphic Subclass Mapping
+      href: features/polymorphic-subclass-mapping.md
+    - name: Constructor Mapping and Records
+      href: features/constructor-mapping-and-records.md
+    - name: Bidirectional Reverse Mapping
+      href: features/bidirectional-reverse-mapping.md
+    - name: Value Converters
+      href: features/value-converters.md
+    - name: Value Transformers
+      href: features/value-transformers.md
+    - name: Type Conversions
+      href: features/type-conversions.md
+    - name: Type-Level Converters
+      href: features/type-level-converters.md
+    - name: Conditional Mapping and Fallbacks
+      href: features/conditional-mapping-and-fallbacks.md
+    - name: Property Matching Conventions
+      href: features/property-matching-conventions.md
+    - name: Naming Conventions
+      href: features/naming-conventions.md
+    - name: EF Core Expression Trees
+      href: features/efcore-expression-trees.md
+    - name: ORM Projection Overview
+      href: features/orm-projection-overview.md
+    - name: Parameterized Projections
+      href: features/parameterized-projections.md
+    - name: Explicit Expansion
+      href: features/explicit-expansion.md
+    - name: Configuration Validation
+      href: features/configuration-validation.md
+    - name: Execution Plans
+      href: features/execution-plans.md
+    - name: Native AOT and Trimming
+      href: features/native-aot-and-trimming.md
+    - name: Roslyn Analyzers and Diagnostics
+      href: features/roslyn-analyzers-and-diagnostics.md
+    - name: IDE Code Fixes
+      href: features/ide-code-fixes.md
+    - name: Solution Architecture
+      href: features/solution-architecture.md
+    - name: AutoMapper Parity Matrix
+      href: automapper-parity-matrix.md
+- name: Migration
+  items:
+    - name: Migration Guide
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/MIGRATION_GUIDE.md
+    - name: Analyzer Setup
+      href: migration/analyzer-setup.md
+    - name: Known Issues
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/KNOWN_ISSUES.md
+- name: Deployment & Releases
+  items:
+    - name: Changelog
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/CHANGELOG.md
+    - name: v1.0.0 Release Notes
+      href: release-notes/v1.0.0.md
+    - name: v1.0.0-preview.1 Release Notes
+      href: release-notes/v1.0.0-preview.1.md
+    - name: Release Matrix
+      href: deployment/release-matrix.md
+    - name: Publishing to NuGet
+      href: deployment/publishing-to-nuget.md
+    - name: Hotfix Release Procedure
+      href: deployment/hotfix-release-procedure.md
+- name: Benchmarks
+  items:
+    - name: Performance Report
+      href: benchmarks/performance-report.md
+    - name: Benchmark Suite README
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/benchmarks/README.md
+- name: API Reference
+  href: api/
+- name: Project
+  items:
+    - name: Contributing
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/CONTRIBUTING.md
+    - name: Support
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/SUPPORT.md
+    - name: Security
+      href: https://github.com/mrehman29/AutoMapSharp/blob/main/SECURITY.md
