@@ -110,6 +110,7 @@ jobs:
             --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks
 
       - name: Materialize base-commit baseline
+        id: baseline
         if: steps.changes.outputs.run == 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -122,21 +123,34 @@ jobs:
             exit 1
           fi
           mkdir -p artifacts
-          if ! git show "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" > artifacts/base-baseline.json; then
-            echo "ERROR: Failed to materialize docs/benchmarks/results/ci-linux-net8-baseline.json from base commit ${BASE_SHA}." >&2
-            exit 1
+          if git cat-file -e "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" 2>/dev/null; then
+            git show "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" > artifacts/base-baseline.json
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::docs/benchmarks/results/ci-linux-net8-baseline.json not found on base commit ${BASE_SHA}; running initial bootstrap validation."
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compare against baseline (>15% regression gate)
         if: steps.changes.outputs.run == 'true'
+        env:
+          BOOTSTRAP: ${{ steps.baseline.outputs.bootstrap }}
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/check-benchmark-regression.py \
-            --baseline artifacts/base-baseline.json \
-            --results-dir artifacts/benchmarks/results \
-            --threshold-percent 15 \
-            --summary-file artifacts/benchmark-regression-summary.md
+          if [[ "$BOOTSTRAP" == "true" ]]; then
+            python3 scripts/check-benchmark-regression.py \
+              --baseline docs/benchmarks/results/ci-linux-net8-baseline.json \
+              --results-dir artifacts/benchmarks/results \
+              --summary-file artifacts/benchmark-regression-summary.md \
+              --bootstrap-validate
+          else
+            python3 scripts/check-benchmark-regression.py \
+              --baseline artifacts/base-baseline.json \
+              --results-dir artifacts/benchmarks/results \
+              --threshold-percent 15 \
+              --summary-file artifacts/benchmark-regression-summary.md
+          fi
 
       - name: Upload benchmark artifacts
         if: always() && steps.changes.outputs.run == 'true'

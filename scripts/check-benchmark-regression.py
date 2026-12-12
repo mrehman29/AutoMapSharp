@@ -93,8 +93,8 @@ def load_baseline(path: Path) -> dict[str, Decimal]:
             parse_int=Decimal,
             parse_constant=_reject_json_constant,
         )
-    except json.JSONDecodeError as exc:
-        raise BenchmarkRegressionError(f"Invalid baseline JSON in {path}: {exc}") from exc
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BenchmarkRegressionError(f"Invalid or unreadable baseline JSON in {path}: {exc}") from exc
 
     if not isinstance(data, dict):
         raise BenchmarkRegressionError("Baseline JSON root must be an object")
@@ -180,9 +180,12 @@ def load_results(results_dir: Path) -> dict[str, Decimal]:
     if not results_dir.is_dir():
         raise BenchmarkRegressionError(f"Results directory not found: {results_dir}")
 
-    report_files = sorted(
-        p for p in results_dir.iterdir() if p.is_file() and p.name.endswith("-report.csv")
-    )
+    try:
+        report_files = sorted(
+            p for p in results_dir.iterdir() if p.is_file() and p.name.endswith("-report.csv")
+        )
+    except OSError as exc:
+        raise BenchmarkRegressionError(f"Failed to list results directory {results_dir}: {exc}") from exc
     if not report_files:
         raise BenchmarkRegressionError(f"No *-report.csv files found in {results_dir}")
 
@@ -195,31 +198,37 @@ def load_results(results_dir: Path) -> dict[str, Decimal]:
         if scenario in results:
             raise BenchmarkRegressionError(f"Duplicate report file for scenario: {scenario}")
 
-        with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle)
-            if not reader.fieldnames:
-                raise BenchmarkRegressionError(f"Empty CSV header in {csv_path.name}")
-            if "Method" not in reader.fieldnames or "Mean" not in reader.fieldnames:
-                raise BenchmarkRegressionError(
-                    f"Missing required headers ('Method', 'Mean') in {csv_path.name}"
-                )
+        try:
+            with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                if not reader.fieldnames:
+                    raise BenchmarkRegressionError(f"Empty CSV header in {csv_path.name}")
+                if "Method" not in reader.fieldnames or "Mean" not in reader.fieldnames:
+                    raise BenchmarkRegressionError(
+                        f"Missing required headers ('Method', 'Mean') in {csv_path.name}"
+                    )
 
-            rows = list(reader)
-            if len(rows) != 1:
-                raise BenchmarkRegressionError(
-                    f"Expected exactly 1 data row in {csv_path.name}, found {len(rows)}"
-                )
+                rows = list(reader)
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
+            raise BenchmarkRegressionError(
+                f"Failed to read benchmark CSV {csv_path.name}: {exc}"
+            ) from exc
 
-            row = rows[0]
-            if None in row or any(v is None for v in row.values()):
-                raise BenchmarkRegressionError(f"Malformed CSV row in {csv_path.name}")
+        if len(rows) != 1:
+            raise BenchmarkRegressionError(
+                f"Expected exactly 1 data row in {csv_path.name}, found {len(rows)}"
+            )
 
-            if row["Method"] != "AutoMapSharp":
-                raise BenchmarkRegressionError(
-                    f"Expected Method 'AutoMapSharp' in {csv_path.name}, got {row['Method']!r}"
-                )
+        row = rows[0]
+        if None in row or any(v is None for v in row.values()):
+            raise BenchmarkRegressionError(f"Malformed CSV row in {csv_path.name}")
 
-            results[scenario] = parse_mean_to_ns(row["Mean"])
+        if row["Method"] != "AutoMapSharp":
+            raise BenchmarkRegressionError(
+                f"Expected Method 'AutoMapSharp' in {csv_path.name}, got {row['Method']!r}"
+            )
+
+        results[scenario] = parse_mean_to_ns(row["Mean"])
 
     missing = sorted(REQUIRED_SCENARIO_SET - results.keys())
     if missing:
@@ -275,6 +284,30 @@ def format_markdown_summary(
     return "\n".join(lines)
 
 
+def format_bootstrap_markdown_summary(current: dict[str, Decimal]) -> str:
+    lines = [
+        "## Benchmark Regression Check (BOOTSTRAP VALIDATION)",
+        "",
+        "Initial bootstrap validation: baseline JSON schema and `ubuntu-24.04` `AutoMapSharp` CSV results are valid.",
+        "",
+        "| Scenario | Measured `ubuntu-24.04` `mean_ns` | Status |",
+        "|---|---:|---|",
+    ]
+    for scenario in REQUIRED_SCENARIOS:
+        lines.append(f"| `{scenario}` | {current[scenario]:.2f} | VALID |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_bootstrap_stdout_report(current: dict[str, Decimal]) -> str:
+    lines = [
+        "Benchmark bootstrap validation (ubuntu-24.04 AutoMapSharp mean_ns):",
+    ]
+    for scenario in REQUIRED_SCENARIOS:
+        lines.append(f"  {scenario:28s} mean_ns={current[scenario]:12.2f} ns  [VALID]")
+    return "\n".join(lines)
+
+
 def format_stdout_report(
     comparisons: list[ScenarioComparison],
     threshold_percent: Decimal,
@@ -289,6 +322,30 @@ def format_stdout_report(
             f"current={item.current_ns:12.2f} ns  change={item.change_percent:+7.2f}%  "
             f"limit=+{threshold_percent:.2f}%  [{status}]"
         )
+    return "\n".join(lines)
+
+
+def format_bootstrap_markdown_summary(current: dict[str, Decimal]) -> str:
+    lines = [
+        "## Benchmark Regression Check (BOOTSTRAP VALIDATION)",
+        "",
+        "Initial bootstrap validation: baseline JSON schema and `ubuntu-24.04` `AutoMapSharp` CSV results are valid.",
+        "",
+        "| Scenario | Measured `ubuntu-24.04` `mean_ns` | Status |",
+        "|---|---:|---|",
+    ]
+    for scenario in REQUIRED_SCENARIOS:
+        lines.append(f"| `{scenario}` | {current[scenario]:.2f} | VALID |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def format_bootstrap_stdout_report(current: dict[str, Decimal]) -> str:
+    lines = [
+        "Benchmark bootstrap validation (ubuntu-24.04 AutoMapSharp mean_ns):",
+    ]
+    for scenario in REQUIRED_SCENARIOS:
+        lines.append(f"  {scenario:28s} mean_ns={current[scenario]:12.2f} ns  [VALID]")
     return "\n".join(lines)
 
 
@@ -329,6 +386,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         help="Optional path to write Markdown summary",
     )
+    parser.add_argument(
+        "--bootstrap-validate",
+        action="store_true",
+        help=(
+            "Validate baseline JSON schema and benchmark CSVs, report measured mean_ns values, "
+            "and exit 0 without failing on threshold comparison."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -348,9 +413,30 @@ def main(argv: list[str] | None = None) -> int:
 
         baseline = load_baseline(args.baseline)
         current = load_results(args.results_dir)
+        if args.bootstrap_validate:
+            print(format_bootstrap_stdout_report(current))
+            markdown = format_bootstrap_markdown_summary(current)
+            _write_summaries(
+                markdown,
+                args.summary_file,
+                os.environ.get("GITHUB_STEP_SUMMARY"),
+            )
+            return 0
         comparisons = compare_results(baseline, current, threshold)
     except BenchmarkRegressionError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        error_markdown = (
+            "## Benchmark Regression Check (ERROR)\n\n"
+            f"- **Error:** `{exc}`\n"
+        )
+        try:
+            _write_summaries(
+                error_markdown,
+                args.summary_file,
+                os.environ.get("GITHUB_STEP_SUMMARY"),
+            )
+        except OSError as write_exc:
+            print(f"ERROR: Failed to write failure summary: {write_exc}", file=sys.stderr)
         return 1
 
     print(format_stdout_report(comparisons, threshold))

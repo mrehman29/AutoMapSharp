@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import contextlib
+import csv
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -310,6 +313,222 @@ class CheckBenchmarkRegressionTests(unittest.TestCase):
             )
             with self.assertRaises(MOD.BenchmarkRegressionError):
                 MOD.load_baseline(p_inf)
+
+    def test_plus_10_percent_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline_path = root / "baseline.json"
+            baseline_path.write_text(json.dumps(make_valid_baseline(flat=100)), encoding="utf-8")
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir, {"FlatMappingBenchmark": "110.0 ns"})
+            summary_path = root / "summary.md"
+
+            rc = MOD.main(
+                [
+                    "--baseline",
+                    str(baseline_path),
+                    "--results-dir",
+                    str(results_dir),
+                    "--threshold-percent",
+                    "15",
+                    "--summary-file",
+                    str(summary_path),
+                ]
+            )
+
+            self.assertEqual(rc, 0)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("PASS", summary)
+            self.assertIn("+10.00%", summary)
+
+    def test_invalid_threshold_percent_returns_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline_path = root / "baseline.json"
+            baseline_path.write_text(json.dumps(make_valid_baseline()), encoding="utf-8")
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir)
+
+            for raw_threshold in ("-1", "NaN", "abc"):
+                with self.subTest(threshold=raw_threshold):
+                    stderr = io.StringIO()
+                    with contextlib.redirect_stderr(stderr):
+                        rc = MOD.main(
+                            [
+                                "--baseline",
+                                str(baseline_path),
+                                "--results-dir",
+                                str(results_dir),
+                                "--threshold-percent",
+                                raw_threshold,
+                            ]
+                        )
+                    self.assertEqual(rc, 1)
+                    self.assertIn("ERROR:", stderr.getvalue())
+
+    def test_load_committed_baseline(self):
+        committed_baseline = (
+            Path(__file__).parents[2]
+            / "docs"
+            / "benchmarks"
+            / "results"
+            / "ci-linux-net8-baseline.json"
+        )
+        loaded = MOD.load_baseline(committed_baseline)
+        self.assertEqual(set(loaded.keys()), set(MOD.REQUIRED_SCENARIOS))
+        for scenario, mean_ns in loaded.items():
+            with self.subTest(scenario=scenario):
+                self.assertIsInstance(mean_ns, Decimal)
+                self.assertGreater(mean_ns, Decimal("0"))
+
+    def test_io_unicode_and_csv_errors_raise_benchmark_regression_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_utf8_baseline = root / "bad_utf8.json"
+            bad_utf8_baseline.write_bytes(b"\xff\xfe\x00")
+            with self.assertRaises(MOD.BenchmarkRegressionError):
+                MOD.load_baseline(bad_utf8_baseline)
+
+            valid_baseline = root / "valid.json"
+            valid_baseline.write_text(json.dumps(make_valid_baseline()), encoding="utf-8")
+            with mock.patch.object(Path, "read_text", side_effect=OSError("disk read failed")):
+                with self.assertRaises(MOD.BenchmarkRegressionError):
+                    MOD.load_baseline(valid_baseline)
+
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir)
+            flat_csv = results_dir / "AutoMapSharp.Benchmarks.FlatMappingBenchmark-report.csv"
+
+            flat_csv.write_bytes(b"\xff\xfe\x00")
+            with self.assertRaises(MOD.BenchmarkRegressionError):
+                MOD.load_results(results_dir)
+
+            flat_csv.write_bytes(b"Method,Job,Mean,Error\nAutoMapSharp,ShortRun,100 ns,1 ns\n\x00")
+            with self.assertRaises(MOD.BenchmarkRegressionError):
+                MOD.load_results(results_dir)
+
+            write_all_reports(results_dir)
+            with mock.patch.object(Path, "open", side_effect=OSError("permission denied")):
+                with self.assertRaises(MOD.BenchmarkRegressionError):
+                    MOD.load_results(results_dir)
+
+            with mock.patch.object(csv, "DictReader", side_effect=csv.Error("bad csv")):
+                with self.assertRaises(MOD.BenchmarkRegressionError):
+                    MOD.load_results(results_dir)
+
+    def test_main_writes_diagnostic_summary_on_benchmark_regression_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing_baseline = root / "missing.json"
+            results_dir = root / "results"
+            results_dir.mkdir()
+            summary_path = root / "summary.md"
+            step_summary_path = root / "step_summary.md"
+
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary_path)}):
+                with contextlib.redirect_stderr(stderr):
+                    rc = MOD.main(
+                        [
+                            "--baseline",
+                            str(missing_baseline),
+                            "--results-dir",
+                            str(results_dir),
+                            "--summary-file",
+                            str(summary_path),
+                        ]
+                    )
+
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR:", stderr.getvalue())
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("ERROR", summary)
+            self.assertIn("Baseline file not found", summary)
+            self.assertEqual(step_summary_path.read_text(encoding="utf-8"), summary)
+
+    def test_bootstrap_validate_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Placeholder baseline with 10 ns would fail normal >15% check against 100 ns,
+            # but --bootstrap-validate must exit 0 after validating schema and 4 CSVs.
+            baseline_path = root / "baseline.json"
+            baseline_path.write_text(json.dumps(make_valid_baseline(flat=10)), encoding="utf-8")
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir, {"FlatMappingBenchmark": "100.0 ns"})
+            summary_path = root / "summary.md"
+            step_summary_path = root / "step_summary.md"
+
+            stdout = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary_path)}):
+                with contextlib.redirect_stdout(stdout):
+                    rc = MOD.main(
+                        [
+                            "--baseline",
+                            str(baseline_path),
+                            "--results-dir",
+                            str(results_dir),
+                            "--summary-file",
+                            str(summary_path),
+                            "--bootstrap-validate",
+                        ]
+                    )
+
+            self.assertEqual(rc, 0)
+            self.assertIn("ubuntu-24.04", stdout.getvalue())
+            self.assertIn("100.00", stdout.getvalue())
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("BOOTSTRAP VALIDATION", summary)
+            self.assertIn("ubuntu-24.04", summary)
+            self.assertIn("100.00", summary)
+            self.assertIn("VALID", summary)
+            self.assertEqual(step_summary_path.read_text(encoding="utf-8"), summary)
+
+            # Invalid CSV (missing one file) still fails with exit 1
+            (results_dir / "AutoMapSharp.Benchmarks.MapSourceBenchmark-report.csv").unlink()
+            step_summary_path.unlink()
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary_path)}):
+                with contextlib.redirect_stderr(stderr):
+                    rc_bad_csv = MOD.main(
+                        [
+                            "--baseline",
+                            str(baseline_path),
+                            "--results-dir",
+                            str(results_dir),
+                            "--summary-file",
+                            str(summary_path),
+                            "--bootstrap-validate",
+                        ]
+                    )
+            self.assertEqual(rc_bad_csv, 1)
+            self.assertIn("ERROR", summary_path.read_text(encoding="utf-8"))
+
+            # Invalid baseline schema still fails with exit 1
+            write_all_reports(results_dir)
+            baseline_path.write_text(
+                json.dumps({**make_valid_baseline(), "unit": "us"}), encoding="utf-8"
+            )
+            step_summary_path.unlink()
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary_path)}):
+                with contextlib.redirect_stderr(stderr):
+                    rc_bad_schema = MOD.main(
+                        [
+                            "--baseline",
+                            str(baseline_path),
+                            "--results-dir",
+                            str(results_dir),
+                            "--summary-file",
+                            str(summary_path),
+                            "--bootstrap-validate",
+                        ]
+                    )
+            self.assertEqual(rc_bad_schema, 1)
+            self.assertIn("ERROR", summary_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
