@@ -1,0 +1,150 @@
+name: Benchmark Regression
+
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark-regression:
+    name: Benchmark regression (Ubuntu, net8.0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect benchmark-relevant changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha_re='^[0-9a-fA-F]{40}$'
+          if [[ ! "$BASE_SHA" =~ $sha_re ]]; then
+            echo "Invalid BASE_SHA: $BASE_SHA" >&2
+            exit 1
+          fi
+          if [[ ! "$HEAD_SHA" =~ $sha_re ]]; then
+            echo "Invalid HEAD_SHA: $HEAD_SHA" >&2
+            exit 1
+          fi
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$BASE_SHA"
+          fi
+          if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            if [[ -n "${PR_NUMBER:-}" ]]; then
+              git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head"
+            fi
+            if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+              git fetch --no-tags origin "$HEAD_SHA"
+            fi
+          fi
+
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${HEAD_SHA}^{commit}"
+
+          relevant=false
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            case "$path" in
+              src/AutoMapSharp/*|\
+              src/AutoMapSharp.Generators/*|\
+              src/Shared/*|\
+              benchmarks/AutoMapSharp.Benchmarks/*|\
+              scripts/check-benchmark-regression.py|\
+              scripts/tests/test_check_benchmark_regression.py|\
+              docs/benchmarks/results/ci-linux-net8-baseline.json|\
+              .github/workflows/benchmark-regression.yml|\
+              Directory.*|\
+              nuget.config)
+                relevant=true
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+
+          echo "run=${relevant}" >> "$GITHUB_OUTPUT"
+          echo "Benchmark-relevant changes detected: ${relevant}"
+
+      - name: Log skipped benchmark run
+        if: steps.changes.outputs.run != 'true'
+        shell: bash
+        run: |
+          echo "No benchmark-relevant files changed; skipping benchmark regression run."
+
+      - name: Setup .NET 8 SDK
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore and build benchmarks (Release, net8.0)
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
+          dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
+
+      - name: Run AutoMapSharp benchmarks
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf artifacts/benchmarks
+          dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
+            --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks
+
+      - name: Materialize base-commit baseline
+        if: steps.changes.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha_re='^[0-9a-fA-F]{40}$'
+          if [[ ! "$BASE_SHA" =~ $sha_re ]]; then
+            echo "Invalid BASE_SHA: $BASE_SHA" >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          if ! git show "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" > artifacts/base-baseline.json; then
+            echo "ERROR: Failed to materialize docs/benchmarks/results/ci-linux-net8-baseline.json from base commit ${BASE_SHA}." >&2
+            exit 1
+          fi
+
+      - name: Compare against baseline (>15% regression gate)
+        if: steps.changes.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check-benchmark-regression.py \
+            --baseline artifacts/base-baseline.json \
+            --results-dir artifacts/benchmarks/results \
+            --threshold-percent 15 \
+            --summary-file artifacts/benchmark-regression-summary.md
+
+      - name: Upload benchmark artifacts
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: benchmark-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/benchmarks
+            artifacts/benchmark-regression-summary.md
+          retention-days: 14
+          if-no-files-found: warn
