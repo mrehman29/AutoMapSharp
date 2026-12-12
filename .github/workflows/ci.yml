@@ -26,6 +26,11 @@ jobs:
           8.0.x
           9.0.x
 
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
     # The sample app and the NuGet consumer tests depend on locally packed packages,
     # so they are excluded here and restored by scripts/pack-and-test.sh after packing.
     - name: Restore Dependencies
@@ -35,21 +40,51 @@ jobs:
       run: dotnet build AutoMapSharp.Core.slnf -c Release --no-restore
 
     - name: Execute Core Unit Tests
-      run: dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal
+      shell: bash
+      run: |
+        rc=0
+        for tfm in net8.0 net9.0; do
+          dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal -f "$tfm" --settings tests/AutoMapSharp.Tests/coverlet.runsettings --collect:"XPlat Code Coverage" --logger "trx;LogFileName=default_${tfm}.trx" --results-directory "artifacts/test-results/default/${tfm}" || rc=$?
+        done
+        exit "$rc"
 
     # The same suite again with plans run by the expression interpreter, the path used where dynamic code
     # is not available, such as Native AOT. Both paths must behave the same.
     - name: Execute Core Unit Tests (expression interpreter)
+      if: ${{ !cancelled() }}
       env:
         AUTOMAPSHARP_PREFER_INTERPRETATION: "1"
-      run: dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal
+      shell: bash
+      run: |
+        rc=0
+        for tfm in net8.0 net9.0; do
+          dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal -f "$tfm" --settings tests/AutoMapSharp.Tests/coverlet.runsettings --collect:"XPlat Code Coverage" --logger "trx;LogFileName=interpreter_${tfm}.trx" --results-directory "artifacts/test-results/interpreter/${tfm}" || rc=$?
+        done
+        exit "$rc"
 
     # The same suite with the source generator's code ignored, so every map runs on the compiled engine.
     # Comparing both runs proves generated code behaves exactly like compiled plans.
     - name: Execute Core Unit Tests (generated code disabled)
+      if: ${{ !cancelled() }}
       env:
         AUTOMAPSHARP_DISABLE_GENERATED: "1"
-      run: dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal
+      shell: bash
+      run: |
+        rc=0
+        for tfm in net8.0 net9.0; do
+          dotnet test tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj -c Release --no-build --verbosity normal -f "$tfm" --settings tests/AutoMapSharp.Tests/coverlet.runsettings --collect:"XPlat Code Coverage" --logger "trx;LogFileName=no-generated_${tfm}.trx" --results-directory "artifacts/test-results/no-generated/${tfm}" || rc=$?
+        done
+        exit "$rc"
+
+    - name: Verify Coverage Summary Script
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python -m unittest discover -s scripts/tests -v
+
+    - name: Publish Test & Coverage Summary and Enforce Gate
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python scripts/ci-coverage-summary.py --results-dir artifacts/test-results --os "${{ matrix.os }}" --min-core-coverage 90.0
 
     - name: Run Packaging and Integration Consumer Tests
       shell: bash
