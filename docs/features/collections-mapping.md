@@ -27,7 +27,7 @@ public class OrderModule : MappingModule
 You can map collections directly without defining collection-level maps:
 
 ```csharp
-var items = new List<OrderItem> { ... };
+var items = new List<OrderItem> { new() };
 
 // Map List -> List
 List<OrderItemDto> dtos = engine.Map<List<OrderItem>, List<OrderItemDto>>(items);
