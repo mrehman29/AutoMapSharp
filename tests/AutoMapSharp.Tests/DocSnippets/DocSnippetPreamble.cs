@@ -272,6 +272,8 @@ public static class DocSnippetPreamble
                 public string LastName { get; set; } = string.Empty;
                 public string FullName { get; set; } = string.Empty;
                 public string Email { get; set; } = string.Empty;
+                public string? SecurityToken { get; set; }
+                public string LegacyCode { get; set; } = string.Empty;
             }
 
             public class UserEntity
@@ -360,6 +362,8 @@ public static class DocSnippetPreamble
                 public string DisplayName { get; set; } = string.Empty;
                 public string FullLocation { get; set; } = string.Empty;
                 public string Email { get; set; } = string.Empty;
+                public string? SecurityToken { get; set; }
+                public string LegacyCode { get; set; } = string.Empty;
             }
 
             public class SupportTicket
@@ -591,6 +595,21 @@ public static class DocSnippetPreamble
                 public string Value { get; set; } = string.Empty;
             }
 
+            public class JsonMetadataConverter : ITypeConverter<string, JsonMetadataPayload>
+            {
+                public JsonMetadataPayload Convert(string source, ResolutionContext context) => new();
+            }
+
+            public class AuditRecord
+            {
+                public DateTime CreatedAt { get; set; }
+            }
+
+            public class AuditRecordDto
+            {
+                public int CreatedAt { get; set; }
+            }
+
             public class Product
             {
                 public HashSet<string> Tags { get; set; } = new();
@@ -729,9 +748,10 @@ public static class DocSnippetPreamble
 
             public abstract class SnippetContext
             {
-                protected IMapEngine engine => null!;
-                protected IMapEngine mapEngine => null!;
-                protected IMapEngine mapper => null!;
+                protected MapEngine engine => null!;
+                protected MapEngine mapEngine => null!;
+                protected MapEngine mapper => null!;
+                protected IMappingConfigurationBuilder cfg => null!;
                 protected SampleDbContext dbContext => null!;
                 protected IServiceCollection services => null!;
                 protected WebApplicationBuilder builder => null!;
