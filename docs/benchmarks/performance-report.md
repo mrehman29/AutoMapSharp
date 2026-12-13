@@ -4,7 +4,7 @@
 
 ## Generated code
 
-The benchmark project references the source generator, so its flat and nested maps run generated code. The `MapSource` map stays compiled. Raw output is in [`results/phase15-generated/`](results/phase15-generated/).
+The benchmark project references the source generator, so its flat and nested maps run generated code. The `MapSource` map stays compiled. Raw output is in [`results/phase15-generated/`](https://github.com/mrehman29/AutoMapSharp/tree/main/docs/benchmarks/results/phase15-generated).
 
 | Scenario | Compiled engine | Generated code | AutoMapper 16.3.0 |
 |---|---|---|---|
@@ -29,7 +29,7 @@ The cold-start figures come from three runs of a small console app on the same m
 | Machine | Apple M3 Ultra, macOS 26.5.2 |
 | Runtime | .NET 8.0.14, Arm64 RyuJIT |
 | Tool | BenchmarkDotNet 0.14.0, `ShortRun` job with 3 iterations |
-| Raw output | [`results/phase11-compiled-engine/`](results/phase11-compiled-engine/) |
+| Raw output | [`results/phase11-compiled-engine/`](https://github.com/mrehman29/AutoMapSharp/tree/main/docs/benchmarks/results/phase11-compiled-engine) |
 
 ### Mean time per call
 
@@ -60,7 +60,7 @@ AutoMapSharp allocates 56 more bytes per call than hand-written code for a flat 
 | List of 1,000 | 14,002.6 µs | 25.3 µs | about 550 times |
 | `MapSource` | 94,400.6 ns | 29.5 ns | about 3,200 times |
 
-CI runs `scripts/check-benchmarks.sh`, which fails when AutoMapSharp is more than 4 times slower than hand-written code in any scenario of the same run. In addition, `.github/workflows/benchmark-regression.yml` tracks `AutoMapSharp` mean execution times on `ubuntu-24.04` x64 (`net8.0`, `ShortRun`, `--filter '*.AutoMapSharp'`) against the committed Linux baseline in [`results/ci-linux-net8-baseline.json`](results/ci-linux-net8-baseline.json) (separate from the Apple M3 Ultra Arm64 measurements on this page) and fails PRs if any scenario regresses by more than 15%.
+CI runs `scripts/check-benchmarks.sh`, which fails when AutoMapSharp is more than 4 times slower than hand-written code in any scenario of the same run. In addition, `.github/workflows/benchmark-regression.yml` tracks `AutoMapSharp` mean execution times on `ubuntu-24.04` x64 (`net8.0`, `ShortRun`, `--filter '*.AutoMapSharp'`) against the committed Linux baseline in [`results/ci-linux-net8-baseline.json`](https://github.com/mrehman29/AutoMapSharp/blob/main/docs/benchmarks/results/ci-linux-net8-baseline.json) (separate from the Apple M3 Ultra Arm64 measurements on this page) and fails PRs if any scenario regresses by more than 15%.
 
 ## Baseline: original engine against AutoMapper 16.3.0 and Mapster 10.0.14
 
@@ -72,7 +72,7 @@ This is the "before" measurement, taken with the old reflection-based engine.
 | Machine | Apple M3 Ultra, macOS 26.5.2 |
 | Runtime | .NET 8.0.14, Arm64 RyuJIT |
 | Tool | BenchmarkDotNet 0.14.0, `ShortRun` job with 3 iterations |
-| Raw output | [`results/baseline-original-engine/`](results/baseline-original-engine/) |
+| Raw output | [`results/baseline-original-engine/`](https://github.com/mrehman29/AutoMapSharp/tree/main/docs/benchmarks/results/baseline-original-engine) |
 
 The short job gives rough numbers. Treat differences under about 10% as noise.
 
@@ -101,4 +101,4 @@ The short job gives rough numbers. Treat differences under about 10% as noise.
 * Every nested object first tries a type conversion that throws and catches an exception. BenchmarkDotNet counted 1,000 exceptions per call in the list benchmark. This is finding F22.
 * Flattening paths are looked up with reflection on every call. This is finding F23.
 
-Each finding is described in [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md). See also the [benchmarks README](../../benchmarks/README.md).
+Each finding is described in [KNOWN_ISSUES.md](https://github.com/mrehman29/AutoMapSharp/blob/main/KNOWN_ISSUES.md). See also the [benchmarks README](https://github.com/mrehman29/AutoMapSharp/blob/main/benchmarks/README.md).
