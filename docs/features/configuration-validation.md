@@ -56,18 +56,22 @@ if (!result.IsValid)
 If a destination property is not mapped by convention, direct name match, or flattening, resolve the error using one of the following strategies:
 
 1. **Explicitly Skip**:
+   <!-- snippet:chain DefineMap<User, UserDto>() -->
    ```csharp
    .ForProperty(d => d.InternalSecurityStamp, opt => opt.Skip())
    ```
 2. **Assign Constant**:
+   <!-- snippet:chain DefineMap<User, UserDto>() -->
    ```csharp
    .ForProperty(d => d.TenantId, opt => opt.UseValue("CORP-GLOBAL"))
    ```
 3. **Map Expression**:
+   <!-- snippet:chain DefineMap<User, UserDto>() -->
    ```csharp
    .ForProperty(d => d.FullName, opt => opt.MapSource(s => s.FirstName + " " + s.LastName))
    ```
 4. **Custom Resolver**:
+   <!-- snippet:chain DefineMap<Order, OrderDto>() -->
    ```csharp
    .ForProperty(d => d.Tax, opt => opt.MapWith<OrderTaxResolver>())
    ```

@@ -27,11 +27,13 @@ public class OrderModule : MappingModule
 Now both mapping operations work seamlessly:
 
 ```csharp
+var entity = new OrderEntity();
+
 // Entity -> DTO
 var dto = engine.Map<OrderEntity, OrderDto>(entity);
 
 // DTO -> Entity (Reverse)
-var entity = engine.Map<OrderDto, OrderEntity>(dto);
+var roundTripped = engine.Map<OrderDto, OrderEntity>(dto);
 ```
 
 ## Migrating from AutoMapper
