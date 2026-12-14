@@ -44,7 +44,9 @@ ASSETS_ALLOWLISTS: dict[str, set[str]] = {
 }
 
 NETSTANDARD_NUSPEC_TFM = ".NETStandard2.0"
-NETSTANDARD_ASSETS_TFM = ".NETStandard,Version=v2.0"
+# project.assets.json has keyed the netstandard2.0 target graph both as the framework name
+# (".NETStandard,Version=v2.0") and as the TFM alias ("netstandard2.0"), depending on the SDK.
+NETSTANDARD_ASSETS_KEYS = (".NETStandard,Version=v2.0", "netstandard2.0")
 
 
 def read_version_from_props(props_path: Path) -> str:
@@ -113,8 +115,33 @@ def verify_nupkg_nuspec(nupkg_path: Path, package_id: str, allowed_deps: set[str
     return []
 
 
+def _netstandard_target_candidates(project: object) -> set[str]:
+    """Return the lower-cased `targets` keys that may hold the netstandard2.0 graph."""
+    fixed = {key.lower() for key in NETSTANDARD_ASSETS_KEYS}
+    candidates = set(fixed)
+    frameworks = project.get("frameworks") if isinstance(project, dict) else None
+    if not isinstance(frameworks, dict):
+        return candidates
+
+    for fw_key, entry in frameworks.items():
+        alias = entry.get("targetAlias") if isinstance(entry, dict) else None
+        framework = entry.get("framework") if isinstance(entry, dict) else None
+        names = [fw_key, alias, framework]
+        if any(isinstance(name, str) and name.lower() in fixed for name in names):
+            for name in (fw_key, alias):
+                if isinstance(name, str) and name:
+                    candidates.add(name.lower())
+    return candidates
+
+
 def verify_project_assets(assets_path: Path, project_name: str, allowed_pkgs: set[str]) -> list[str]:
-    """Verify the .NETStandard,Version=v2.0 target graph in project.assets.json."""
+    """Verify every netstandard2.0 target graph in project.assets.json.
+
+    The graph is found whatever the key format: the framework name (".NETStandard,Version=v2.0"),
+    the TFM alias ("netstandard2.0"), or a custom alias that `project.frameworks` maps to
+    netstandard2.0. Keys are matched exactly, case-insensitively, so netstandard2.1 and
+    RID-qualified graphs such as "netstandard2.0/win-x64" never match.
+    """
     if not assets_path.is_file():
         return [f"Missing project.assets.json for {project_name}: {assets_path}"]
 
@@ -123,21 +150,39 @@ def verify_project_assets(assets_path: Path, project_name: str, allowed_pkgs: se
     except (OSError, json.JSONDecodeError) as exc:
         return [f"{project_name}: failed to parse {assets_path} ({exc})"]
 
+    if not isinstance(data, dict):
+        return [f"{project_name}: unexpected JSON root ({type(data).__name__}) in {assets_path}"]
+
     targets = data.get("targets")
-    if not isinstance(targets, dict) or NETSTANDARD_ASSETS_TFM not in targets:
-        return [f"{project_name}: missing target '{NETSTANDARD_ASSETS_TFM}' in {assets_path}"]
+    if not isinstance(targets, dict):
+        return [f"{project_name}: missing or invalid 'targets' object in {assets_path}"]
 
-    target_graph = targets[NETSTANDARD_ASSETS_TFM]
-    if not isinstance(target_graph, dict):
-        return [f"{project_name}: invalid target graph for '{NETSTANDARD_ASSETS_TFM}' in {assets_path}"]
-
-    resolved_ids = {key.split("/", 1)[0] for key in target_graph.keys()}
-    unexpected = sorted(resolved_ids - allowed_pkgs)
-    if unexpected:
+    project = data.get("project")
+    candidates = _netstandard_target_candidates(project)
+    matched_keys = [key for key in targets if key.lower() in candidates]
+    if not matched_keys:
+        frameworks = project.get("frameworks") if isinstance(project, dict) else None
+        declared = sorted(frameworks.keys()) if isinstance(frameworks, dict) else []
         return [
-            f"{project_name}: unexpected '{NETSTANDARD_ASSETS_TFM}' packages in project.assets.json: {', '.join(unexpected)}"
+            f"{project_name}: no netstandard2.0 target in {assets_path} "
+            f"(targets keys: {sorted(targets.keys())}; version: {data.get('version')!r}; "
+            f"project.frameworks: {declared})"
         ]
-    return []
+
+    errors: list[str] = []
+    for key in matched_keys:
+        target_graph = targets[key]
+        if not isinstance(target_graph, dict):
+            errors.append(f"{project_name}: invalid target graph for '{key}' in {assets_path}")
+            continue
+
+        resolved_ids = {name.split("/", 1)[0] for name in target_graph.keys()}
+        unexpected = sorted(resolved_ids - allowed_pkgs)
+        if unexpected:
+            errors.append(
+                f"{project_name}: unexpected '{key}' packages in project.assets.json: {', '.join(unexpected)}"
+            )
+    return errors
 
 
 def run_verification(repo_root: Path, packages_dir: Path, version: str) -> list[str]:
