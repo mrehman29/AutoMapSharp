@@ -14,7 +14,7 @@ namespace AutoMapSharp.FuzzTests;
 /// <item><c>FUZZ_ITERATIONS</c>: cases per theory (default 200; the nightly run uses 5000).</item>
 /// <item><c>FUZZ_MEMORY_MB</c>: allowed managed heap growth in the memory stress test (default 50).</item>
 /// <item><c>FUZZ_MEMORY_MAPS</c>: node maps in the memory stress test (default 200000).</item>
-/// <item><c>FUZZ_DURATION_SECONDS</c>: optional time budget per theory; cases past it are skipped (pass).</item>
+/// <item><c>FUZZ_DURATION_SECONDS</c>: optional time budget for the test run (one process per TFM); cases started after it are skipped and pass.</item>
 /// <item><c>FUZZ_CASE_TIMEOUT_SECONDS</c>: a case running longer than this is a hang (default 30).</item>
 /// <item><c>FUZZ_DEEP_DEPTH</c>: depth of the deep linear chain (default 10000).</item>
 /// <item><c>FUZZ_SEEDS_FILE</c>: if set, the base seed is appended to this file.</item>
