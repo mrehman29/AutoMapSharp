@@ -97,6 +97,33 @@ jobs:
       shell: bash
       run: ./scripts/pack-and-test.sh
 
+    - name: Verify netstandard2.0 Dependency Closure
+      shell: bash
+      run: python scripts/verify-netstandard-deps.py
+
+    - name: Run .NET Framework Consumer Tests (net48 & net481)
+      if: matrix.os == 'windows-latest'
+      shell: bash
+      run: |
+        set -euo pipefail
+        NETFX_NUGET_DIR=$(mktemp -d)
+        trap 'rm -rf "${NETFX_NUGET_DIR}"' EXIT
+        if command -v cygpath >/dev/null 2>&1; then
+          export NUGET_PACKAGES="$(cygpath -m "${NETFX_NUGET_DIR}")"
+        else
+          export NUGET_PACKAGES="${NETFX_NUGET_DIR}"
+        fi
+
+        dotnet restore tests/AutoMapSharp.NetFx.Tests/AutoMapSharp.NetFx.Tests.csproj
+        dotnet build tests/AutoMapSharp.NetFx.Tests/AutoMapSharp.NetFx.Tests.csproj -c Release -m:1 --no-restore
+
+        rc=0
+        for tfm in net48 net481; do
+          dotnet test tests/AutoMapSharp.NetFx.Tests/AutoMapSharp.NetFx.Tests.csproj -c Release -f "$tfm" -m:1 --no-restore --no-build --verbosity normal --logger "trx;LogFileName=netfx_generated_${tfm}.trx" --results-directory "artifacts/test-results/netfx/${tfm}" || rc=$?
+          AUTOMAPSHARP_DISABLE_GENERATED=1 dotnet test tests/AutoMapSharp.NetFx.Tests/AutoMapSharp.NetFx.Tests.csproj -c Release -f "$tfm" -m:1 --no-restore --no-build --verbosity normal --logger "trx;LogFileName=netfx_compiled_${tfm}.trx" --results-directory "artifacts/test-results/netfx/${tfm}" || rc=$?
+        done
+        exit "$rc"
+
     - name: Install Native AOT prerequisites
       if: matrix.os == 'ubuntu-latest'
       run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev

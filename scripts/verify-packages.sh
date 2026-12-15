@@ -292,6 +292,8 @@ if has_error:
 print("\nAll .nupkg package manifests and tool PDBs verified successfully!")
 EOF
 
+python3 "${SCRIPT_DIR}/verify-netstandard-deps.py" "${PACKAGES_DIR}" "${VERSION}"
+
 echo ""
 echo "================================================================="
 echo "=== Step 5: Validating Global Tool Local Installation ==="
