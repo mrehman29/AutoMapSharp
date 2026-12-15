@@ -52,7 +52,17 @@ public static class FuzzConfig
         var seedsFile = Environment.GetEnvironmentVariable("FUZZ_SEEDS_FILE");
         if (!string.IsNullOrWhiteSpace(seedsFile))
         {
-            File.AppendAllText(seedsFile, $"FUZZ_SEED={BaseSeed} mode={Mode}{Environment.NewLine}");
+            // Best effort: a logging side channel must never fail the type initializer (and with it every test).
+            try
+            {
+                var directory = Path.GetDirectoryName(Path.GetFullPath(seedsFile));
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                File.AppendAllText(seedsFile, $"FUZZ_SEED={BaseSeed} mode={Mode}{Environment.NewLine}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                Console.Error.WriteLine($"fuzz: could not write FUZZ_SEEDS_FILE '{seedsFile}': {ex.Message}");
+            }
         }
     }
 
@@ -76,11 +86,30 @@ public static class FuzzConfig
 
     public static bool OutOfTime => DurationSeconds is int s && DateTime.UtcNow - Started > TimeSpan.FromSeconds(s);
 
+    /// <summary>The mode environment variables to put in front of a replay command, e.g. <c>AUTOMAPSHARP_PREFER_INTERPRETATION=1 </c>.</summary>
+    public static string ModeEnvironment
+    {
+        get
+        {
+            var text = "";
+            if (Environment.GetEnvironmentVariable("AUTOMAPSHARP_PREFER_INTERPRETATION") == "1") text += "AUTOMAPSHARP_PREFER_INTERPRETATION=1 ";
+            if (Environment.GetEnvironmentVariable("AUTOMAPSHARP_DISABLE_GENERATED") == "1") text += "AUTOMAPSHARP_DISABLE_GENERATED=1 ";
+            return text;
+        }
+    }
+
+    /// <summary>The target framework this test process runs, e.g. <c>net8.0</c>.</summary>
+    public static string TargetFramework => "net" + Environment.Version.Major.ToString(CultureInfo.InvariantCulture) + ".0";
+
+    /// <summary>A complete replay command: variables (seed, case, mode), configuration, framework and a filter for one test.</summary>
+    public static string ReplayCommand(string variables, string testFilter)
+        => $"{variables}{ModeEnvironment}dotnet test tests/AutoMapSharp.FuzzTests -c Release -f {TargetFramework} --filter \"FullyQualifiedName~{testFilter}\"";
+
     /// <summary>The text every failure message carries, so the case can be replayed.</summary>
-    public static string Describe(int caseIndex, string details)
+    public static string Describe(int caseIndex, string details, string testFilter)
         => $"FUZZ_SEED={BaseSeed} FUZZ_CASE={caseIndex} (case seed {SeedFor(caseIndex)}), mode={Mode}, " +
            $"framework={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, {details}. " +
-           $"Replay: FUZZ_SEED={BaseSeed} FUZZ_CASE={caseIndex} dotnet test tests/AutoMapSharp.FuzzTests -f <tfm>";
+           $"Replay: {ReplayCommand($"FUZZ_SEED={BaseSeed} FUZZ_CASE={caseIndex} ", testFilter)}";
 
     private static int? ReadInt(string name)
     {

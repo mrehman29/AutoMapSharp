@@ -95,7 +95,7 @@ jobs:
           mkdir -p "$RESULTS"
           echo "FUZZ_SEED=$FUZZ_SEED mode=${{ matrix.mode }} iterations=$FUZZ_ITERATIONS" > "$RESULTS/seeds.txt"
           echo "### Fuzz (${{ matrix.mode }}): \`FUZZ_SEED=$FUZZ_SEED\`" >> "$GITHUB_STEP_SUMMARY"
-          export FUZZ_SEEDS_FILE="$RESULTS/seeds.txt"
+          export FUZZ_SEEDS_FILE="$GITHUB_WORKSPACE/$RESULTS/seeds.txt"
           export FUZZ_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
           rc=0
           for tfm in net8.0 net9.0; do
@@ -119,7 +119,12 @@ jobs:
           lines = []
           for trx in sorted(glob.glob(os.path.join(results, "**", "*.trx"), recursive=True)):
               tfm = os.path.basename(os.path.dirname(trx))
-              for r in ET.parse(trx).getroot().iter(ns + "UnitTestResult"):
+              try:
+                  root = ET.parse(trx).getroot()
+              except ET.ParseError as e:
+                  lines.append(f"- [{mode}/{tfm}] unreadable TRX {trx}: {e}")
+                  continue
+              for r in root.iter(ns + "UnitTestResult"):
                   if r.get("outcome") != "Failed":
                       continue
                   name = r.get("testName", "?")
