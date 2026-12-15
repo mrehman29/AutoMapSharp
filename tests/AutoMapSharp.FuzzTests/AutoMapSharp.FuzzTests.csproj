@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Nightly fuzz and stress suite (issue #29). It is not part of AutoMapSharp.Core.slnf, so PR CI only builds it
+    (ci.yml) and never runs it. .github/workflows/nightly-fuzz.yml runs it on a schedule.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+    <RootNamespace>AutoMapSharp.FuzzTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <!-- Program.cs supplies Main: the deep nesting test starts this assembly as a child process, so a stack overflow
+         ends that child and not the test host. -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <!-- AMS003 (potential circular reference) fires for every cyclic map without MaxDepth or PreserveReferences.
+         The unconfigured cyclic baseline maps here are deliberate: the fuzz suite exercises them on purpose. -->
+    <NoWarn>$(NoWarn);AMS003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AutoMapSharp\AutoMapSharp.csproj" />
+    <ProjectReference Include="..\..\src\AutoMapSharp.Generators\AutoMapSharp.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+    <ProjectReference Include="..\..\src\AutoMapSharp.Analyzers\AutoMapSharp.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>
