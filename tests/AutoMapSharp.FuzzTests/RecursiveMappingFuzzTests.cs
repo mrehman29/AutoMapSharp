@@ -92,8 +92,15 @@ public class RecursiveMappingFuzzTests
         });
     }
 
-    private void RunCase(int caseIndex, Action<FuzzGraph> body)
+    private void RunCase(int caseIndex, Action<FuzzGraph> body, [System.Runtime.CompilerServices.CallerMemberName] string testName = "")
     {
+        if (FuzzRunner.AbandonedThreads > 0)
+        {
+            // A hung case is still running on an abandoned thread. Stop instead of producing results it may disturb.
+            _output.WriteLine($"skipped: {FuzzRunner.AbandonedThreads} earlier case(s) hung in this process; see the HANG failure");
+            return;
+        }
+
         if (FuzzConfig.OutOfTime)
         {
             _output.WriteLine($"skipped: FUZZ_DURATION_SECONDS={FuzzConfig.DurationSeconds} used up");
@@ -101,7 +108,7 @@ public class RecursiveMappingFuzzTests
         }
 
         var graph = GraphGenerator.Generate(FuzzConfig.SeedFor(caseIndex));
-        var description = FuzzConfig.Describe(caseIndex, graph.Shape.ToString());
+        var description = FuzzConfig.Describe(caseIndex, graph.Shape.ToString(), $"{nameof(RecursiveMappingFuzzTests)}.{testName}");
         _output.WriteLine(description);
 
         bool finished;
@@ -120,7 +127,10 @@ public class RecursiveMappingFuzzTests
 
         if (!finished)
         {
-            throw new Xunit.Sdk.XunitException($"HANG: the case did not finish within {FuzzConfig.CaseTimeout.TotalSeconds}s. {description}");
+            throw new Xunit.Sdk.XunitException(
+                $"HANG: the case did not finish within {FuzzConfig.CaseTimeout.TotalSeconds}s. Its thread was abandoned and is still running " +
+                $"({FuzzRunner.AbandonedThreads} abandoned so far in this process), so later results in this process may be unreliable: " +
+                $"replay this case on its own. {description}");
         }
     }
 
