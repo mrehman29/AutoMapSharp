@@ -39,7 +39,7 @@ public class DeepNestingTests
         var depth = FuzzConfig.DeepDepth;
         var description = $"deep chain depth={depth} variant={variant} mode={FuzzConfig.Mode} stack={FuzzRunner.StackSize / (1024 * 1024)}MB " +
                           $"framework={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}. " +
-                          $"Replay: FUZZ_DEEP_DEPTH={depth} dotnet test tests/AutoMapSharp.FuzzTests -f <tfm> --filter \"FullyQualifiedName~DeepNestingTests\"";
+                          $"Replay: {FuzzConfig.ReplayCommand($"FUZZ_DEEP_DEPTH={depth} ", nameof(DeepNestingTests))}";
         _output.WriteLine(description);
 
         var (exitCode, stdout, stderr, timedOut) = RunChild(depth, variant);
@@ -72,10 +72,31 @@ public class DeepNestingTests
         }
     }
 
-    /// <summary>Exceptions AutoMapSharp documents for failed maps, and the runtime's catchable stack guard.</summary>
+    /// <summary>
+    /// Root causes a deep chain may legitimately fail with. AutoMapSharp defines no depth or cycle exception of its own
+    /// (src/AutoMapSharp/Exceptions has only the base, mapping and configuration exceptions), so the only accepted root
+    /// cause is the runtime's catchable stack guard. The engine wraps it in AutoMapSharpMappingException; the wrapper
+    /// alone proves nothing, so a wrapped NullReferenceException or InvalidCastException fails as undocumented.
+    /// </summary>
+    private static readonly string[] DocumentedRootCauses =
+    {
+        typeof(InsufficientExecutionStackException).FullName!,
+    };
+
     private static bool IsDocumented(string stdout)
-        => stdout.Contains("EXCEPTION AutoMapSharp.Exceptions.", StringComparison.Ordinal) ||
-           stdout.Contains("EXCEPTION System.InsufficientExecutionStackException", StringComparison.Ordinal);
+    {
+        foreach (var line in stdout.Split('\n'))
+        {
+            var marker = line.IndexOf(" root=", StringComparison.Ordinal);
+            if (!line.StartsWith("EXCEPTION ", StringComparison.Ordinal) || marker < 0) continue;
+            var rest = line.Substring(marker + " root=".Length);
+            var colon = rest.IndexOf(':');
+            var root = (colon < 0 ? rest : rest.Substring(0, colon)).Trim();
+            return Array.IndexOf(DocumentedRootCauses, root) >= 0;
+        }
+
+        return false;
+    }
 
     private static (int ExitCode, string Stdout, string Stderr, bool TimedOut) RunChild(int depth, string variant)
     {

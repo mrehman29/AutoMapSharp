@@ -8,7 +8,7 @@ namespace AutoMapSharp.FuzzTests;
 /// A stack overflow cannot be caught, so deep cases run here: an overflow ends this process, and the parent test
 /// reports it with its exit code instead of crashing the test host.
 /// <para>Usage: <c>dotnet AutoMapSharp.FuzzTests.dll deep-chain &lt;depth&gt; &lt;unconfigured|preserve|maxdepth:N&gt;</c></para>
-/// Exit codes: 0 mapped (prints <c>OK length=&lt;n&gt;</c>), 3 a managed exception (prints <c>EXCEPTION &lt;type&gt;</c>),
+/// Exit codes: 0 mapped (prints <c>OK length=&lt;n&gt;</c>), 3 a managed exception (prints <c>EXCEPTION outer=&lt;type&gt; root=&lt;innermost type&gt;</c>),
 /// 4 the mapped chain is wrong, 2 bad arguments. Anything else is a crash.
 /// </summary>
 public static class Program
@@ -62,7 +62,9 @@ public static class Program
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"EXCEPTION {ex.GetType().FullName}: {ex.Message.Split('\n')[0]}");
+                var root = ex;
+                while (root.InnerException != null) root = root.InnerException;
+                Console.WriteLine($"EXCEPTION outer={ex.GetType().FullName} root={root.GetType().FullName}: {root.Message.Split('\n')[0]}");
                 exit = ManagedException;
             }
         }, System.Threading.Timeout.InfiniteTimeSpan);
