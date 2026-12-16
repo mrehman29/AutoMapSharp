@@ -3,6 +3,11 @@ name: Publish to NuGet
 # Publishes when a stable version tag such as v1.0.0 is pushed. Only tags of the form vMAJOR.MINOR.PATCH that equal
 # v<Version> from Directory.Build.props are published; prerelease (-rc.1) and build-metadata (+build.1) tags are rejected.
 # A run started by hand from the Actions tab on a branch stops at the first step, so main is never published by accident.
+#
+# The work is split into two jobs:
+# - build: read-only. Builds, tests and packs the packages and generates one CycloneDX SBOM per package.
+# - publish: attests build provenance for the .nupkg and .snupkg files, pushes them to nuget.org and attaches the
+#   SBOMs to the GitHub Release. Only this job has write permissions and an OIDC token.
 on:
   push:
     tags: [ "v*" ]
@@ -16,11 +21,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Build, test and publish packages
+  build:
+    name: Build, test, pack and generate SBOMs
     runs-on: ubuntu-latest
-    # Optional: add required reviewers to the "nuget" environment in the repo settings to approve each release.
-    environment: nuget
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     # Runs before checkout and SDK setup so branch runs and malformed tags fail immediately.
@@ -40,12 +48,13 @@ jobs:
         fi
 
     - name: Checkout source
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
 
     - name: Setup .NET SDKs (8.0 and 9.0)
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: |
           8.0.x
@@ -63,8 +72,9 @@ jobs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "Publishing version $version"
 
+    # Restores in the Release configuration so project.assets.json matches the shipped packages for SBOM generation.
     - name: Restore
-      run: dotnet restore AutoMapSharp.Core.slnf
+      run: dotnet restore AutoMapSharp.Core.slnf -p:Configuration=Release
 
     - name: Build
       run: dotnet build AutoMapSharp.Core.slnf -c Release --no-restore
@@ -77,45 +87,213 @@ jobs:
       shell: bash
       run: ./scripts/pack-and-test.sh
 
-    - name: Keep the packages as a build artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: nuget-packages
-        path: artifacts/packages/*
-
-    # Publish exactly the five packages for this version: fail on missing, stale-version or unexpected .nupkg files.
-    - name: Check the exact package set
+    # Publish exactly the five packages and three symbol packages for this version: fail on missing, stale-version or
+    # unexpected .nupkg/.snupkg files.
+    - name: Check the exact package and symbol set
       shell: bash
       env:
         VERSION: ${{ steps.version.outputs.version }}
       run: |
-        expected=(
-          "AutoMapSharp.${VERSION}.nupkg"
-          "AutoMapSharp.Collections.${VERSION}.nupkg"
-          "AutoMapSharp.Extensions.DependencyInjection.${VERSION}.nupkg"
-          "AutoMapSharp.MigrationAnalyzer.${VERSION}.nupkg"
+        set -euo pipefail
+        check_set() {
+          local extension="$1"; shift
+          local actual wanted
+          actual=$(find artifacts/packages -maxdepth 1 -type f -name "*.${extension}" -exec basename {} \; | LC_ALL=C sort)
+          wanted=$(printf '%s\n' "$@" | LC_ALL=C sort)
+          if [ "$actual" != "$wanted" ]; then
+            echo "artifacts/packages does not contain exactly the expected .${extension} files for version ${VERSION}."
+            echo "Expected:"; printf '  %s\n' $wanted
+            echo "Found:"; printf '  %s\n' $actual
+            exit 1
+          fi
+          echo "Found the expected .${extension} files for version ${VERSION}."
+        }
+        check_set nupkg \
+          "AutoMapSharp.${VERSION}.nupkg" \
+          "AutoMapSharp.Collections.${VERSION}.nupkg" \
+          "AutoMapSharp.Extensions.DependencyInjection.${VERSION}.nupkg" \
+          "AutoMapSharp.MigrationAnalyzer.${VERSION}.nupkg" \
           "dotnet-automapsharp-migrate.${VERSION}.nupkg"
-        )
-        actual=$(find artifacts/packages -maxdepth 1 -type f -name '*.nupkg' -exec basename {} \; | LC_ALL=C sort)
-        wanted=$(printf '%s\n' "${expected[@]}" | LC_ALL=C sort)
-        if [ "$actual" != "$wanted" ]; then
-          echo "artifacts/packages does not contain exactly the expected packages for version ${VERSION}."
-          echo "Expected:"; printf '  %s\n' $wanted
-          echo "Found:"; printf '  %s\n' $actual
-          exit 1
-        fi
-        echo "Found the expected packages for version ${VERSION}."
+        check_set snupkg \
+          "AutoMapSharp.${VERSION}.snupkg" \
+          "AutoMapSharp.Collections.${VERSION}.snupkg" \
+          "AutoMapSharp.Extensions.DependencyInjection.${VERSION}.snupkg"
 
-    # Symbol packages (.snupkg) next to each .nupkg are pushed automatically.
-    - name: Push to nuget.org
+    # Restores the pinned tools from .config/dotnet-tools.json (CycloneDX for SBOMs).
+    - name: Restore local tools
+      run: dotnet tool restore
+
+    # One CycloneDX JSON SBOM per package, built from the Release restore above without restoring again.
+    - name: Generate and validate CycloneDX SBOMs
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        rm -rf artifacts/sbom
+        mkdir -p artifacts/sbom
+        projects=(
+          "src/AutoMapSharp/AutoMapSharp.csproj|AutoMapSharp"
+          "src/AutoMapSharp.Collections/AutoMapSharp.Collections.csproj|AutoMapSharp.Collections"
+          "src/AutoMapSharp.Extensions.DependencyInjection/AutoMapSharp.Extensions.DependencyInjection.csproj|AutoMapSharp.Extensions.DependencyInjection"
+          "src/AutoMapSharp.MigrationAnalyzer/AutoMapSharp.MigrationAnalyzer.csproj|AutoMapSharp.MigrationAnalyzer"
+          "src/AutoMapSharp.Cli/AutoMapSharp.Cli.csproj|dotnet-automapsharp-migrate"
+        )
+        for entry in "${projects[@]}"; do
+          csproj="${entry%%|*}"
+          package_id="${entry##*|}"
+          echo "Generating SBOM for ${package_id} (${csproj})"
+          dotnet tool run dotnet-CycloneDX "$csproj" \
+            -F Json \
+            --disable-package-restore \
+            --include-project-references \
+            --set-name "$package_id" \
+            --set-version "$VERSION" \
+            --set-type Library \
+            --set-nuget-purl \
+            -o artifacts/sbom \
+            -fn "${package_id}.${VERSION}.cdx.json"
+        done
+        python3 - <<'PY'
+        import json
+        import os
+        import sys
+
+        version = os.environ["VERSION"]
+        package_ids = [
+            "AutoMapSharp",
+            "AutoMapSharp.Collections",
+            "AutoMapSharp.Extensions.DependencyInjection",
+            "AutoMapSharp.MigrationAnalyzer",
+            "dotnet-automapsharp-migrate",
+        ]
+        expected = {f"{package_id}.{version}.cdx.json": package_id for package_id in package_ids}
+        actual = {name for name in os.listdir("artifacts/sbom") if name.endswith(".cdx.json")}
+        errors = []
+        if actual != set(expected):
+            errors.append(f"Expected SBOMs {sorted(expected)}, found {sorted(actual)}.")
+        for file_name, package_id in sorted(expected.items()):
+            path = os.path.join("artifacts/sbom", file_name)
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    bom = json.load(handle)
+            except json.JSONDecodeError as error:
+                errors.append(f"{file_name}: not valid JSON ({error}).")
+                continue
+            component = (bom.get("metadata") or {}).get("component") or {}
+            checks = {
+                "bomFormat": (bom.get("bomFormat"), "CycloneDX"),
+                "metadata.component.name": (component.get("name"), package_id),
+                "metadata.component.version": (component.get("version"), version),
+                "metadata.component.type": (component.get("type"), "library"),
+                "metadata.component.purl": (component.get("purl"), f"pkg:nuget/{package_id}@{version}"),
+            }
+            for field, (got, want) in checks.items():
+                if got != want:
+                    errors.append(f"{file_name}: {field} is {got!r}, expected {want!r}.")
+            print(f"{file_name}: {len(bom.get('components') or [])} components")
+        if errors:
+            print("SBOM validation failed:")
+            for error in errors:
+                print(f"  {error}")
+            sys.exit(1)
+        print(f"Validated {len(expected)} CycloneDX SBOMs for version {version}.")
+        PY
+
+    - name: Upload NuGet packages artifact
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: nuget-packages
+        path: artifacts/packages/*
+        if-no-files-found: error
+
+    - name: Upload SBOMs artifact
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: release-sboms
+        path: artifacts/sbom/*.cdx.json
+        if-no-files-found: error
+
+  publish:
+    name: Attest, publish packages and attach SBOMs
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Optional: add required reviewers to the "nuget" environment in the repo settings to approve each release.
+    environment: nuget
+    permissions:
+      contents: write      # Create/update the GitHub Release and attach SBOM assets (includes read)
+      id-token: write      # Mint the OIDC token for Sigstore/GitHub artifact attestation
+      attestations: write  # Publish build provenance attestations
+
+    steps:
+    # Fails before anything is downloaded or attested when the secret is missing. Never prints the secret.
+    - name: Validate NUGET_API_KEY
+      shell: bash
       env:
         NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-      shell: bash
       run: |
+        set -euo pipefail
         if [ -z "$NUGET_API_KEY" ] || [[ "$NUGET_API_KEY" == replace-with-* ]]; then
           echo "The NUGET_API_KEY secret is not set or is a placeholder. Add it under Settings > Secrets and variables > Actions."
           exit 1
         fi
+
+    - name: Download NuGet packages artifact
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: nuget-packages
+        path: artifacts/packages
+
+    - name: Download SBOMs artifact
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: release-sboms
+        path: artifacts/sbom
+
+    # Verify with: gh attestation verify <file> --owner mrehman29
+    - name: Attest build provenance
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: |
+          artifacts/packages/*.nupkg
+          artifacts/packages/*.snupkg
+
+    # Symbol packages (.snupkg) next to each .nupkg are pushed automatically.
+    - name: Push to nuget.org
+      shell: bash
+      env:
+        NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      run: |
+        set -euo pipefail
         for package in artifacts/packages/*.nupkg; do
           dotnet nuget push "$package" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
         done
+
+    # No checkout in this job, so the repository is passed explicitly. Creates the release with generated notes when it
+    # does not exist yet; otherwise uploads the SBOMs, replacing earlier copies when the workflow is re-run.
+    - name: Attach SBOMs to GitHub Release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.ref_name }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        sboms=(artifacts/sbom/*.cdx.json)
+        if [ "${#sboms[@]}" -ne 5 ]; then
+          echo "Expected 5 SBOM files in artifacts/sbom, found ${#sboms[@]}."
+          exit 1
+        fi
+        if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+          gh release upload "$TAG" "${sboms[@]}" --repo "$GH_REPO" --clobber
+        else
+          gh release create "$TAG" "${sboms[@]}" \
+            --repo "$GH_REPO" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
+        fi

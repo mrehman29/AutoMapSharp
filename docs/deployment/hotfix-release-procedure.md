@@ -78,4 +78,8 @@ git push origin v1.0.1
 
 The **Publish to NuGet** workflow (`.github/workflows/release.yml`) starts from the tag. It checks that the tag equals `v<Version>`, builds, runs the tests, packs and tests the packages (including package validation), and pushes all five packages to nuget.org, after approval if the `nuget` environment has required reviewers. It triggers on tags, not branches, so tags pushed from `1.0.x` need no workflow changes.
 
-Finally, create a GitHub Release for `v1.0.1` with the notes from `CHANGELOG.md`, and make sure the fixes are also recorded in the `CHANGELOG.md` on `main`.
+When the tag's commit has the updated workflow that generates SBOMs and build provenance attestations (it is on `main`, and on `1.0.x` only once that workflow change has been backported there), the workflow also attests the `.nupkg` and `.snupkg` files and attaches the five CycloneDX SBOM files (`*.cdx.json`) to the GitHub Release for `v1.0.1`. It creates the release with generated release notes if it does not exist yet, or uploads the SBOMs with `--clobber` if it does. Edit that release to add the notes from `CHANGELOG.md`.
+
+If `1.0.x` still has the earlier workflow, no SBOMs or attestations are produced: create a GitHub Release for `v1.0.1` by hand with the notes from `CHANGELOG.md`.
+
+In both cases, make sure the fixes are also recorded in the `CHANGELOG.md` on `main`.

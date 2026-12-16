@@ -43,9 +43,22 @@ The source generator and the compile-time analyzers are not separate packages. T
    git push origin v1.0.0
    ```
 
-The **Publish to NuGet** workflow then checks that the tag matches the version, builds, runs the tests, packs and tests the packages, and pushes them. The packages are also attached to the workflow run as an artifact.
+The **Publish to NuGet** workflow (`.github/workflows/release.yml`) then runs two jobs:
+
+1. **`build`** (read-only permissions) checks that the tag matches the version, builds, runs the tests, packs and tests the packages, checks that exactly the five `.nupkg` and three `.snupkg` files for the version were produced, and generates one CycloneDX JSON SBOM per package (`<PackageId>.<Version>.cdx.json`) with the `cyclonedx` tool pinned in `.config/dotnet-tools.json`. The packages and the SBOMs are attached to the workflow run as the `nuget-packages` and `release-sboms` artifacts.
+2. **`publish`** (runs in the `nuget` environment) checks the `NUGET_API_KEY` secret, creates [build provenance attestations](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) for every `.nupkg` and `.snupkg` file, pushes the packages to nuget.org, and attaches the five SBOM files to the GitHub Release for the tag. If the release does not exist yet, it is created with generated release notes; if it already exists, the SBOM assets are uploaded with `--clobber`, so re-running the workflow replaces them.
 
 New packages usually appear on nuget.org within a few minutes, after NuGet has validated and indexed them.
+
+## Verifying a release
+
+Every `.nupkg` and `.snupkg` published by the workflow has a signed build provenance attestation that ties it to the tag and the workflow run that built it. To verify a package downloaded from nuget.org or from the workflow artifact:
+
+```bash
+gh attestation verify AutoMapSharp.1.0.0.nupkg --owner mrehman29
+```
+
+The software bill of materials for each package (`<PackageId>.<Version>.cdx.json`, in [CycloneDX](https://cyclonedx.org) JSON format) is attached to the GitHub Release for the version. It lists the package's NuGet dependencies and its project references. Development-only dependencies, such as analyzers referenced with `PrivateAssets="all"`, are kept with `"scope": "excluded"`.
 
 ## Publishing from your own machine
 
