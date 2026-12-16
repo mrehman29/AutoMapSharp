@@ -8,6 +8,7 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 - Expanded source generator coverage for Native AOT polymorphic hierarchies and typed dictionary member key/value conversions.
 - `Include` dispatch selects the most-derived matching type regardless of registration order.
 - Mapping into an existing destination with a derived source now maps into that destination using the most specific compatible `Include`/`IncludeAllDerived` map, instead of allocating a new object.
+- Added a nightly fuzz and stress suite (`tests/AutoMapSharp.FuzzTests`, `.github/workflows/nightly-fuzz.yml`) for cyclic, shared and deeply nested graphs in every engine mode, with seed replay and a failure issue alert. PR CI builds it but does not run it ([#29](https://github.com/mrehman29/AutoMapSharp/issues/29)).
 - Polymorphic dispatch in `Map` prefers a strictly more derived source type (including interfaces) before comparing destination depth. Projection (`ProjectTo`) dispatch is unchanged.
 
 The first stable release of AutoMapSharp. This section is finalized when the release is tagged.

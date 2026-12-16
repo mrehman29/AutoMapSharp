@@ -15,6 +15,7 @@
     <Project Path="src/AutoMapSharp/AutoMapSharp.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AutoMapSharp.FuzzTests/AutoMapSharp.FuzzTests.csproj" />
     <Project Path="tests/AutoMapSharp.IntegrationTests.NugetConsumer/AutoMapSharp.IntegrationTests.NugetConsumer.csproj" />
     <Project Path="tests/AutoMapSharp.Tests/AutoMapSharp.Tests.csproj" />
     <Project Path="tests/AutoMapSharp.Tests.NativeAot/AutoMapSharp.Tests.NativeAot.csproj" />

@@ -50,6 +50,24 @@ AUTOMAPSHARP_DISABLE_GENERATED=1 dotnet test tests/AutoMapSharp.Tests/AutoMapSha
 
 CI additionally runs Native AOT validation and benchmark verification (`scripts/check-benchmarks.sh`).
 
+## Running fuzz tests locally
+
+`tests/AutoMapSharp.FuzzTests` maps random object graphs (cycles, shared references, deep chains) and checks invariants: `PreserveReferences` keeps graph shape and identity, `MaxDepth(n)` cuts the unfolding at exactly `n` levels, a 10,000-level chain never crashes the process, and repeated mapping does not grow the heap. PR CI only builds it; `.github/workflows/nightly-fuzz.yml` runs it every night in all three engine modes and opens an issue labelled `nightly-fuzz-failure` when it fails.
+
+```bash
+# A quick run with a random seed (the seed is printed in each test's output)
+FUZZ_ITERATIONS=50 dotnet test tests/AutoMapSharp.FuzzTests -c Release -f net8.0
+
+# Replay one failing case from an alert issue or test message
+FUZZ_SEED=<seed> FUZZ_CASE=<case> dotnet test tests/AutoMapSharp.FuzzTests -c Release -f net8.0 --filter "FullyQualifiedName~<TestName>"
+
+# The other engine modes, as in CI
+AUTOMAPSHARP_PREFER_INTERPRETATION=1 FUZZ_ITERATIONS=50 dotnet test tests/AutoMapSharp.FuzzTests -c Release -f net8.0
+AUTOMAPSHARP_DISABLE_GENERATED=1 FUZZ_ITERATIONS=50 dotnet test tests/AutoMapSharp.FuzzTests -c Release -f net8.0
+```
+
+Case `i` of a theory uses seed `FUZZ_SEED + i`. Graphs come from an in-repo splitmix64 generator, so a seed replays the same graph on any machine, as long as the generator code has not changed. Other settings: `FUZZ_ITERATIONS` (cases per theory, default 200; nightly 5000), `FUZZ_DURATION_SECONDS` (time budget per test run), `FUZZ_CASE_TIMEOUT_SECONDS` (a case slower than this is a hang, default 30), `FUZZ_DEEP_DEPTH` (deep chain length, default 10000), `FUZZ_MEMORY_MAPS` and `FUZZ_MEMORY_MB` (memory stress size and allowed growth, default 200000 and 50). Run the workflow by hand from the Actions tab with a `seed` to reproduce a nightly run. GitHub disables scheduled workflows after 60 days without repository activity.
+
 ## No Co-Author Attribution Policy (Strict)
 
 - Commits, PR titles, PR descriptions, and PR comments **MUST NOT** include `Co-authored-by:` git trailers or automated assistant attributions.

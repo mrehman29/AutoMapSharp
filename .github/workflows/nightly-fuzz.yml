@@ -1,0 +1,201 @@
+name: Nightly Fuzz & Stress
+
+# Runs tests/AutoMapSharp.FuzzTests: random object graphs with cycles, shared references and deep nesting, mapped in
+# every engine mode, plus a heap growth stress test. A failure on the schedule opens (or comments on) an issue labelled
+# nightly-fuzz-failure with the seed and the replay command. See CONTRIBUTING.md, "Running fuzz tests locally".
+# Note: GitHub disables scheduled workflows after 60 days without repository activity.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Base seed (FUZZ_SEED). Empty for a new random seed."
+        required: false
+        default: ""
+      iterations:
+        description: "Cases per fuzz theory (FUZZ_ITERATIONS)."
+        required: false
+        default: "5000"
+      duration:
+        description: "Time budget in seconds per test run (FUZZ_DURATION_SECONDS); later cases are skipped."
+        required: false
+        default: "900"
+      alert:
+        description: "Open or update the failure issue if this run fails."
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-fuzz
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: Choose seed
+    runs-on: ubuntu-latest
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+    steps:
+      - name: Choose base seed
+        id: seed
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          seed="${INPUT_SEED:-}"
+          if [ -z "$seed" ]; then seed="$(date +%s)"; fi
+          if ! [[ "$seed" =~ ^-?[0-9]+$ ]]; then echo "::error::seed must be an integer"; exit 1; fi
+          echo "seed=$seed" >> "$GITHUB_OUTPUT"
+          echo "Base seed: \`FUZZ_SEED=$seed\`" >> "$GITHUB_STEP_SUMMARY"
+
+  fuzz:
+    name: Fuzz (${{ matrix.mode }})
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ default, interpreter, no-generated ]
+    env:
+      FUZZ_SEED: ${{ needs.seed.outputs.seed }}
+      FUZZ_ITERATIONS: ${{ inputs.iterations || '5000' }}
+      FUZZ_DURATION_SECONDS: ${{ inputs.duration || '900' }}
+      AUTOMAPSHARP_PREFER_INTERPRETATION: ${{ matrix.mode == 'interpreter' && '1' || '' }}
+      AUTOMAPSHARP_DISABLE_GENERATED: ${{ matrix.mode == 'no-generated' && '1' || '' }}
+      RESULTS: artifacts/fuzz/${{ matrix.mode }}
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v7
+
+      - name: Setup .NET SDKs (8.0 & 9.0)
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      - name: Restore Fuzz Tests
+        run: dotnet restore tests/AutoMapSharp.FuzzTests/AutoMapSharp.FuzzTests.csproj
+
+      - name: Compile Fuzz Tests (Warnings As Errors)
+        run: dotnet build tests/AutoMapSharp.FuzzTests/AutoMapSharp.FuzzTests.csproj -c Release --no-restore
+
+      - name: Run Fuzz Tests
+        shell: bash
+        run: |
+          mkdir -p "$RESULTS"
+          echo "FUZZ_SEED=$FUZZ_SEED mode=${{ matrix.mode }} iterations=$FUZZ_ITERATIONS" > "$RESULTS/seeds.txt"
+          echo "### Fuzz (${{ matrix.mode }}): \`FUZZ_SEED=$FUZZ_SEED\`" >> "$GITHUB_STEP_SUMMARY"
+          export FUZZ_SEEDS_FILE="$GITHUB_WORKSPACE/$RESULTS/seeds.txt"
+          export FUZZ_SUMMARY_FILE="$GITHUB_STEP_SUMMARY"
+          rc=0
+          for tfm in net8.0 net9.0; do
+            dotnet test tests/AutoMapSharp.FuzzTests/AutoMapSharp.FuzzTests.csproj -c Release --no-build -f "$tfm" \
+              --blame-hang-timeout 15m --blame-hang-dump-type none \
+              --logger "trx;LogFileName=fuzz_${{ matrix.mode }}_${tfm}.trx" --results-directory "$RESULTS/$tfm" || rc=$?
+          done
+          exit "$rc"
+
+      - name: Summarize Failures
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, xml.etree.ElementTree as ET
+          results, mode, seed = os.environ["RESULTS"], os.environ["MODE"], os.environ["FUZZ_SEED"]
+          env = {"interpreter": "AUTOMAPSHARP_PREFER_INTERPRETATION=1 ", "no-generated": "AUTOMAPSHARP_DISABLE_GENERATED=1 "}.get(mode, "")
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          lines = []
+          for trx in sorted(glob.glob(os.path.join(results, "**", "*.trx"), recursive=True)):
+              tfm = os.path.basename(os.path.dirname(trx))
+              try:
+                  root = ET.parse(trx).getroot()
+              except ET.ParseError as e:
+                  lines.append(f"- [{mode}/{tfm}] unreadable TRX {trx}: {e}")
+                  continue
+              for r in root.iter(ns + "UnitTestResult"):
+                  if r.get("outcome") != "Failed":
+                      continue
+                  name = r.get("testName", "?")
+                  msg = r.find(f"{ns}Output/{ns}ErrorInfo/{ns}Message")
+                  text = (msg.text or "") if msg is not None else ""
+                  case = re.search(r"FUZZ_CASE=(\d+)", text)
+                  test = name.split("(")[0]
+                  replay = f"FUZZ_SEED={seed} " + (f"FUZZ_CASE={case.group(1)} " if case else "") + env + \
+                           f"dotnet test tests/AutoMapSharp.FuzzTests -c Release -f {tfm} --filter \"FullyQualifiedName~{test}\""
+                  first = text.strip().splitlines()[0][:300] if text.strip() else ""
+                  lines.append(f"- [{mode}/{tfm}] `{name}`: {first}\n  Replay: `{replay}`")
+          with open(os.path.join(results, "failures.md"), "w") as f:
+              f.write("\n".join(lines) + ("\n" if lines else ""))
+          if lines:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write("#### Failures\n" + "\n".join(lines[:50]) + "\n")
+          PY
+
+      - name: Upload Fuzz Results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-results-${{ matrix.mode }}
+          path: ${{ env.RESULTS }}
+          if-no-files-found: warn
+
+  alert:
+    name: Open or update failure issue
+    needs: [ seed, fuzz ]
+    if: ${{ failure() && (github.event_name == 'schedule' || inputs.alert) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Report failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SEED: ${{ needs.seed.outputs.seed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          label="nightly-fuzz-failure"
+          gh label create "$label" --color B60205 --description "Nightly fuzz or stress run failed" 2>/dev/null || true
+
+          mkdir -p results
+          gh run download "$RUN_ID" --dir results --pattern 'fuzz-results-*' || echo "Could not download the fuzz results."
+          failures="$(cat results/*/failures.md 2>/dev/null | head -n 60)"
+          if [ -z "$failures" ]; then
+            failures="No failing test was recorded: the job may have hung, timed out or failed to build. See the run log."
+          fi
+
+          {
+            echo "The nightly fuzz run failed: $RUN_URL"
+            echo
+            echo "Base seed: \`FUZZ_SEED=$SEED\`"
+            echo
+            echo "Failing tests and replay commands (each sets FUZZ_SEED and FUZZ_CASE):"
+            echo
+            echo "$failures"
+            echo
+            echo "A red run is triaged first: a real engine bug gets its own issue; a noisy threshold (FUZZ_MEMORY_MB, FUZZ_DEEP_DEPTH) is tuned."
+          } > body.md
+
+          existing="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "Nightly fuzz run failed" --label "$label" --body-file body.md
+          fi

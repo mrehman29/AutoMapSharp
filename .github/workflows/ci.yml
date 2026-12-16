@@ -46,6 +46,11 @@ jobs:
     - name: Compile Solution (Warnings As Errors)
       run: dotnet build AutoMapSharp.Core.slnf -c Release --no-restore
 
+    # The fuzz suite only runs nightly (nightly-fuzz.yml). Building it here keeps it compiling between nightly runs.
+    # It is not in AutoMapSharp.Core.slnf, so this build restores it itself. No fuzz tests run in PR CI.
+    - name: Compile Fuzz Tests (build only)
+      run: dotnet build tests/AutoMapSharp.FuzzTests/AutoMapSharp.FuzzTests.csproj -c Release
+
     - name: Execute Core Unit Tests
       shell: bash
       run: |
