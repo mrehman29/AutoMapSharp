@@ -58,7 +58,7 @@ Every `.nupkg` and `.snupkg` published by the workflow has a signed build proven
 gh attestation verify AutoMapSharp.1.0.0.nupkg --owner mrehman29
 ```
 
-The software bill of materials for each package (`<PackageId>.<Version>.cdx.json`, in [CycloneDX](https://cyclonedx.org) JSON format) is attached to the GitHub Release for the version. It lists the package's NuGet dependencies and its project references. Development-only dependencies, such as analyzers referenced with `PrivateAssets="all"`, are kept with `"scope": "excluded"`.
+The software bill of materials for each package (`<PackageId>.<Version>.cdx.json`, in [CycloneDX](https://cyclonedx.org) JSON format) is attached to the GitHub Release for the version. It lists the package's NuGet dependencies and its project references. Development-only dependencies, such as analyzers referenced with `PrivateAssets="all"`, are usually kept with `"scope": "excluded"`; a dependency that is also required transitively (for example `Microsoft.CodeAnalysis.Analyzers` in `AutoMapSharp.MigrationAnalyzer`) is listed as `"required"`.
 
 ## Publishing from your own machine
 

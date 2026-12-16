@@ -53,12 +53,14 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
 
-    - name: Setup .NET SDKs (8.0 and 9.0)
+    # 10.0 is needed by the pinned cyclonedx tool, which targets net10.0 only.
+    - name: Setup .NET SDKs (8.0, 9.0 and 10.0)
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: |
           8.0.x
           9.0.x
+          10.0.x
 
     - name: Check the tag matches the version in Directory.Build.props
       id: version
@@ -118,6 +120,16 @@ jobs:
           "AutoMapSharp.${VERSION}.snupkg" \
           "AutoMapSharp.Collections.${VERSION}.snupkg" \
           "AutoMapSharp.Extensions.DependencyInjection.${VERSION}.snupkg"
+
+    # Uploaded before any third-party SBOM tooling runs, so the attested packages are this exact snapshot.
+    # overwrite: true lets "Re-run failed jobs" replace the artifact instead of failing on a name conflict.
+    - name: Upload NuGet packages artifact
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: nuget-packages
+        path: artifacts/packages/*
+        if-no-files-found: error
+        overwrite: true
 
     # Restores the pinned tools from .config/dotnet-tools.json (CycloneDX for SBOMs).
     - name: Restore local tools
@@ -202,19 +214,13 @@ jobs:
         print(f"Validated {len(expected)} CycloneDX SBOMs for version {version}.")
         PY
 
-    - name: Upload NuGet packages artifact
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-      with:
-        name: nuget-packages
-        path: artifacts/packages/*
-        if-no-files-found: error
-
     - name: Upload SBOMs artifact
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: release-sboms
         path: artifacts/sbom/*.cdx.json
         if-no-files-found: error
+        overwrite: true
 
   publish:
     name: Attest, publish packages and attach SBOMs
