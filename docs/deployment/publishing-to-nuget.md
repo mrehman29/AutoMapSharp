@@ -52,11 +52,28 @@ New packages usually appear on nuget.org within a few minutes, after NuGet has v
 
 ## Verifying a release
 
-Every `.nupkg` and `.snupkg` published by the workflow has a signed build provenance attestation that ties it to the tag and the workflow run that built it. To verify a package downloaded from nuget.org or from the workflow artifact:
+Every `.nupkg` and `.snupkg` built by the workflow has a signed build provenance attestation that ties it to the tag and the workflow run that built it.
+
+### Build provenance (workflow artifact copies only)
+
+The attestation covers the exact bytes in the `nuget-packages` artifact of the **Publish to NuGet** run, so verify copies downloaded from that artifact (it is kept for the repository's artifact retention period):
 
 ```bash
-gh attestation verify AutoMapSharp.1.0.0.nupkg --owner mrehman29
+gh run download <run-id> --repo mrehman29/AutoMapSharp --name nuget-packages --dir nuget-packages
+gh attestation verify nuget-packages/AutoMapSharp.1.0.0.nupkg --owner mrehman29
 ```
+
+`gh attestation verify` does **not** match a `.nupkg` downloaded from nuget.org. When nuget.org ingests a package it adds a repository signature (a `.signature.p7s` file inside the package), which changes the file's SHA-256, so it no longer matches the attested digest.
+
+### nuget.org repository signature
+
+For packages downloaded from nuget.org, check the repository signature that nuget.org added instead:
+
+```bash
+dotnet nuget verify --all AutoMapSharp.1.0.0.nupkg
+```
+
+### Software bill of materials
 
 The software bill of materials for each package (`<PackageId>.<Version>.cdx.json`, in [CycloneDX](https://cyclonedx.org) JSON format) is attached to the GitHub Release for the version. It lists the package's NuGet dependencies and its project references. Development-only dependencies, such as analyzers referenced with `PrivateAssets="all"`, are usually kept with `"scope": "excluded"`; a dependency that is also required transitively (for example `Microsoft.CodeAnalysis.Analyzers` in `AutoMapSharp.MigrationAnalyzer`) is listed as `"required"`.
 
