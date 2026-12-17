@@ -361,4 +361,164 @@ public class M : MappingModule
             .OrderBy(x => x, StringComparer.Ordinal);
         Assert.Equal(expected.Select(e => e.Id).OrderBy(x => x, StringComparer.Ordinal), supported);
     }
+
+    // Issue #45: ForCtorParam rules count in the AMS004 constructor gate, and their names may be nameof/constant expressions.
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeCompilingAsync(string code)
+    {
+        Assert.Empty(CreateCompilation(code).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var diagnostics = await AnalyzeAsync(code);
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AD0001");
+        return diagnostics;
+    }
+
+    private static bool IsAms004For(Diagnostic d, string member) =>
+        d.Id == "AMS004" && d.Properties.TryGetValue("PropertyName", out var name) && name == member;
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamRuleSatisfiesConstructorGate()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Id {get;set;} public string First {get;set;} = """"; public string Last {get;set;} = """"; public int Extra {get;set;} }
+public class D { public D(int id, string fullName) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(""fullName"", o => o.MapSource(s => s.First + "" "" + s.Last)); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Id"));
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "First"));
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Last"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamUseValueSatisfiesConstructorGate()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Id {get;set;} public int Extra {get;set;} }
+public class D { public D(int id, int copies) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(""copies"", o => o.UseValue(1)); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Id"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamNameofResolvesParameterName()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public record Label(string Text, int Copies);
+public class S { public string Code {get;set;} = """"; public int Extra {get;set;} }
+public class M : MappingModule { public M(){ DefineMap<S,Label>().ValidateMembers(MemberList.Source)
+    .ForCtorParam(nameof(Label.Text), o => o.MapSource(s => s.Code))
+    .ForCtorParam(nameof(Label.Copies), o => o.UseValue(1)); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Code"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+
+        // MemberList.Source turns AMS001 off, so check the destination side with the default member list.
+        var destinationDiagnostics = await AnalyzeCompilingAsync(code.Replace(".ValidateMembers(MemberList.Source)", ""));
+        Assert.DoesNotContain(destinationDiagnostics, d => d.Id == "AMS001");
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamConstantNameResolves()
+    {
+        const string types = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public static class P { public const string Full = ""full"" + ""Name""; }
+public class S { public int Id {get;set;} public int Extra {get;set;} }
+public class D { public D(int id, string fullName) { } }
+";
+        foreach (var body in new[]
+                 {
+                     @"DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(P.Full, o => o.UseValue(""""));",
+                     @"const string n = ""fullName""; DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(n, o => o.UseValue(""""));",
+                 })
+        {
+            var diagnostics = await AnalyzeCompilingAsync(types + "public class M : MappingModule { public M(){ " + body + " } }");
+            Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Id"));
+            Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamNameofUseValueDoesNotConsumeSameNamedSourceMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public int Extra {get;set;} }
+public record D(string Text);
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(nameof(D.Text), o => o.UseValue(""fixed"")); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Text"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamNonConstantName_IsIgnoredSafely()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Id {get;set;} public int Extra {get;set;} }
+public class D { public D(int id, string fullName) { } }
+public class M : MappingModule { public M(){ var name = ""fullName"";
+    DefineMap<S,D>().ValidateMembers(MemberList.Source).ForCtorParam(name, o => o.UseValue("""")); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        // The name is only known at run time, so the analyzer cannot count the rule and D fails the gate.
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Id"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
+
+    public class CtorGateSource { public int Id { get; set; } public string First { get; set; } = ""; public string Last { get; set; } = ""; }
+    public class CtorGateDestination { public CtorGateDestination(int id, string fullName) { } }
+    public class CtorGateModule : MappingModule
+    {
+        public CtorGateModule()
+        {
+            DefineMap<CtorGateSource, CtorGateDestination>().ValidateMembers(AutoMapSharp.Configuration.MemberList.Source)
+                .ForCtorParam("fullName", o => o.MapSource(s => s.First + " " + s.Last));
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public void AMS004_ForCtorParamRuleSatisfiesConstructorGate_RuntimeAgrees()
+    {
+        var errors = new MapEngine(new CtorGateModule()).ValidateConfiguration().Errors;
+        Assert.DoesNotContain(errors, e => e.UnmappedSourceMembers.Contains("Id"));
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_ForCtorParamRulesCanSelectLargerConstructor_LikeTheRuntime()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int A {get;set;} public int Z {get;set;} }
+public class D { public D(int a, int b, int c) { } public D(int a, int z) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForCtorParam(""b"", o => o.UseValue(0)).ForCtorParam(""c"", o => o.UseValue(0)); } }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "A"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Z"));
+    }
+
+    [Fact]
+    [Trait("Issue", "45")]
+    public async Task AMS004_IncludeBaseInheritsForCtorParamForConstructorGate()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class BS { public int Id {get;set;} }
+public class BD { public BD() { } }
+public class DS : BS { public int Extra {get;set;} }
+public class DD : BD { public DD(int id, string fullName) { } }
+public class M : MappingModule { public M(){
+ DefineMap<BS,BD>().ValidateMembers(MemberList.None).ForCtorParam(""fullName"", o => o.UseValue(""""));
+ DefineMap<DS,DD>().IncludeBase<BS,BD>().ValidateMembers(MemberList.Source);
+} }";
+        var diagnostics = await AnalyzeCompilingAsync(code);
+        Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Id"));
+        Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
 }
