@@ -372,7 +372,8 @@ public class M : MappingModule
         return diagnostics;
     }
 
-    private static bool IsAms004For(Diagnostic d, string member) => d.Id == "AMS004" && d.GetMessage().Contains($"'{member}'");
+    private static bool IsAms004For(Diagnostic d, string member) =>
+        d.Id == "AMS004" && d.Properties.TryGetValue("PropertyName", out var name) && name == member;
 
     [Fact]
     [Trait("Issue", "45")]
