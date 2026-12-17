@@ -139,10 +139,17 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             !destinationType.InstanceConstructors.Any(c => c.Parameters.Length == 0))
         {
             var constructors = destinationType.InstanceConstructors.Where(c => c.Parameters.Length > 0).OrderByDescending(c => c.Parameters.Length);
+            var ctorParamRuleNames = new HashSet<string>(
+                chainedCalls.Where(c => c.MethodName == "ForCtorParam" && c.DestinationPropertyName != null)
+                            .Select(c => c.DestinationPropertyName!),
+                StringComparer.OrdinalIgnoreCase);
+            var sourceFields = GetPublicFields(sourceType).ToList();
             foreach (var constructor in constructors)
             {
-                if (constructor.Parameters.All(p => p.HasExplicitDefaultValue || sourceProps.Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase)) ||
-                                                    GetPublicFields(sourceType).Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase))))
+                if (constructor.Parameters.All(p => p.HasExplicitDefaultValue ||
+                                                    ctorParamRuleNames.Contains(p.Name) ||
+                                                    sourceProps.Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase)) ||
+                                                    sourceFields.Any(s => string.Equals(s.Name, p.Name, StringComparison.OrdinalIgnoreCase))))
                 {
                     foreach (var parameter in constructor.Parameters)
                     {
@@ -777,11 +784,9 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     var firstArg = current.ArgumentList.Arguments[0].Expression;
                     destProp = ExtractPropertyName(firstArg);
                 }
-                else if (methodName == "ForCtorParam" && current.ArgumentList.Arguments.Count > 0 &&
-                         current.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal &&
-                         literal.IsKind(SyntaxKind.StringLiteralExpression))
+                else if (methodName == "ForCtorParam" && current.ArgumentList.Arguments.Count > 0)
                 {
-                    destProp = literal.Token.ValueText;
+                    destProp = ResolveConstantString(current.ArgumentList.Arguments[0].Expression, model);
                 }
                 else if (methodName == "ForPath" && current.ArgumentList.Arguments.Count > 0)
                 {
@@ -830,6 +835,20 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         }
 
         return calls;
+    }
+
+    /// <summary>
+    /// The compile-time string value of an argument: a literal, nameof(...), a const field or local, or a constant
+    /// concatenation or interpolation. Null when the value is only known at run time.
+    /// </summary>
+    private static string? ResolveConstantString(ExpressionSyntax expression, SemanticModel model)
+    {
+        if (expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+            return literal.Token.ValueText;
+        if (model.SyntaxTree != expression.SyntaxTree)
+            return null; // GetConstantValue throws for a node from another tree.
+        var constant = model.GetConstantValue(expression);
+        return constant.HasValue && constant.Value is string text && text.Length > 0 ? text : null;
     }
 
     private static IEnumerable<string> ExtractSourceNames(ExpressionSyntax expression)
