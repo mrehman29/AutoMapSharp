@@ -844,7 +844,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
     private static string? ResolveConstantString(ExpressionSyntax expression, SemanticModel model)
     {
         if (expression is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
-            return literal.Token.ValueText;
+            return literal.Token.ValueText.Length > 0 ? literal.Token.ValueText : null;
         if (model.SyntaxTree != expression.SyntaxTree)
             return null; // GetConstantValue throws for a node from another tree.
         var constant = model.GetConstantValue(expression);
