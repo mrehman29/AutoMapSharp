@@ -134,7 +134,7 @@ DefineMap<Employee, EmployeeDto>()
 
 With `MemberList.Source`, every readable source member must be consumed by a destination mapping. An unused member produces AMS004.
 
-Constructor parameters count as consumers. The analyzer picks the constructor the same way the runtime does, and a parameter configured with `ForCtorParam` counts as supplied. The parameter name can be a literal, `nameof(...)` or any other constant string. A name that is only known at run time cannot be read, so that rule is ignored.
+Constructor parameters count as consumers. The analyzer picks the largest constructor whose parameters all have a default value, a `ForCtorParam` rule, or a source property or field with the same name (case-insensitive). Unlike the runtime, it does not yet consider `ForProperty` rules or naming-convention/flattening matches for constructor parameters. The parameter name can be a literal, `nameof(...)` or any other constant string. A name that is only known at run time cannot be read, so that rule is ignored.
 
 ```csharp
 public class User { public string Name { get; set; } = ""; public string LegacyCode { get; set; } = ""; }
