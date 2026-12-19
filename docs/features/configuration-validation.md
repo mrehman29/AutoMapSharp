@@ -102,6 +102,8 @@ DefineMap<Order, OrderSummary>()
 | `Source` | Every source member is used |
 | `None` | No member check. Type, constructor and include checks still run |
 
+Under `MemberList.Source`, a constructor parameter supplied by a `ForCtorParam` `UseValue` or `MapSource` rule does not count the same-named source member as used, and the source members referenced by a `ForCtorParam` `MapSource` expression count as used.
+
 Maps that use a type converter are skipped, because the converter builds the whole destination.
 
 ## 4. AutoMapper Migration Guide
