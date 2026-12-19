@@ -83,40 +83,17 @@ internal sealed class ConfigurationValidator
             PropertyRule? rule = null;
             map?.PropertyRules.TryGetValue(member.Name, out rule);
 
-            if (rule != null)
+            if (rule != null && ConsumePropertyRule(rule, sourceType, destinationType, member.Name, memberType, map, consumedSource))
             {
-                if (rule.IsIgnored || rule.HasConstantValue || rule.CustomResolverType != null)
+                // Preserve the member loop's existing conversion check: only non-ignored, non-constant,
+                // non-resolver rules with a source expression were checked before.
+                if (!rule.IsIgnored && rule.SourceExpression != null && rule.ValueConverterType == null &&
+                    rule.CustomResolverType == null && !rule.HasConstantValue)
                 {
-                    if (!rule.IsIgnored && !rule.HasConstantValue && rule.CustomResolverType != null &&
-                        UsesMemberValueResolver(rule, sourceType, destinationType, memberType))
-                    {
-                        if (rule.SourceExpression != null) AddConsumed(rule.SourceExpression, consumedSource);
-                        else if (rule.SourceMemberName != null) consumedSource.Add(rule.SourceMemberName);
-                        else
-                        {
-                            var resolverSource = SourceMemberMatcher.Find(sourceType, member.Name, map);
-                            if (resolverSource != null) consumedSource.Add(resolverSource.Steps[0].Name);
-                        }
-                    }
-                    continue;
+                    CheckConversion(rule.SourceExpression.ReturnType, memberType, member.Name, problems, nested);
                 }
 
-                if (rule.SourceExpression != null)
-                {
-                    AddConsumed(rule.SourceExpression, consumedSource);
-                    if (rule.ValueConverterType == null)
-                    {
-                        CheckConversion(rule.SourceExpression.ReturnType, memberType, member.Name, problems, nested);
-                    }
-
-                    continue;
-                }
-
-                if (rule.SourceMemberName != null)
-                {
-                    consumedSource.Add(rule.SourceMemberName);
-                    continue;
-                }
+                continue;
             }
 
             if (pathRoots.Contains(member.Name))
@@ -207,6 +184,36 @@ internal sealed class ConfigurationValidator
     }
 
     /// <summary>
+    /// Consumes the source members a PropertyRule reads, mirroring PlanBuilder.BuildValue's
+    /// value resolution. Returns true when the rule determines the binding itself (ignored,
+    /// constant, resolver, expression or named source) — meaning the caller must not fall
+    /// through to convention matching; false when the rule is null or supplies no value of
+    /// its own (a plain rule), in which case convention matching applies.
+    /// </summary>
+    private static bool ConsumePropertyRule(PropertyRule? rule, Type sourceType, Type destinationType, string memberName, Type memberType, TypeMappingDescriptor? map, HashSet<string> consumed)
+    {
+        if (rule == null) return false;
+        if (rule.IsIgnored || rule.HasConstantValue) return true;   // engine binds default/constant; reads no source member
+        if (rule.CustomResolverType != null)
+        {
+            if (UsesMemberValueResolver(rule, sourceType, destinationType, memberType))
+            {
+                if (rule.SourceExpression != null) AddConsumed(rule.SourceExpression, consumed);
+                else if (rule.SourceMemberName != null) consumed.Add(rule.SourceMemberName);
+                else
+                {
+                    var resolverSource = SourceMemberMatcher.Find(sourceType, memberName, map);
+                    if (resolverSource != null) consumed.Add(resolverSource.Steps[0].Name);
+                }
+            }
+            return true;   // resolver supplies the value; no convention fall-through (matches member loop + BuildResolverCall)
+        }
+        if (rule.SourceExpression != null) { AddConsumed(rule.SourceExpression, consumed); return true; }
+        if (rule.SourceMemberName != null) { consumed.Add(rule.SourceMemberName); return true; }
+        return false;      // plain rule (Condition/Fallback/transformers only): convention matching applies
+    }
+
+    /// <summary>
     /// Checks the constructor the engine would use and returns the members it sets.
     /// </summary>
     private static HashSet<string> ValidateConstruction(Type sourceType, Type destinationType, TypeMappingDescriptor? map, List<string> problems, HashSet<string> consumedSource)
@@ -253,8 +260,29 @@ internal sealed class ConfigurationValidator
         {
             if (parameter.Name == null) continue;
             members.Add(parameter.Name);
-            var access = SourceMemberMatcher.Find(sourceType, parameter.Name, map);
-            if (access != null) consumedSource.Add(access.Steps[0].Name);
+
+            // 1) ForCtorParam rule supplies the parameter (PlanBuilder.BuildConstructorArgument:401-412).
+            CtorParamRule? ctorRule = null;
+            map?.CtorParamRules.TryGetValue(parameter.Name, out ctorRule);
+            if (ctorRule != null)
+            {
+                if (ctorRule.HasConstantValue) continue;                    // UseValue: nothing consumed
+                if (ctorRule.SourceExpression != null)
+                {
+                    AddConsumed(ctorRule.SourceExpression, consumedSource);   // MapSource lambda: reuse SourceMemberCollector
+                    continue;
+                }
+                // Empty rule (no option invoked): engine falls through to PropertyRule/convention — mirror that.
+            }
+
+            // 2) Same-named PropertyRule (documented path) / 3) convention / 4) default value.
+            PropertyRule? rule = null;
+            map?.PropertyRules.TryGetValue(parameter.Name, out rule);
+            if (!ConsumePropertyRule(rule, sourceType, destinationType, parameter.Name, parameter.ParameterType, map, consumedSource))
+            {
+                var access = SourceMemberMatcher.Find(sourceType, parameter.Name, map);
+                if (access != null) consumedSource.Add(access.Steps[0].Name);
+            }
         }
 
         return members;
