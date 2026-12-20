@@ -66,7 +66,7 @@ var orders = await db.Orders.ProjectOnto<OrderDto>(engine).ToListAsync();
 - **Query projection.** `ProjectOnto` turns your maps into expression trees that EF Core translates to SQL, with parameters and explicit expansion.
 - **Configuration checks.** `AssertConfigurationIsValid` catches unmapped members, type mismatches and missing constructors at startup instead of in production.
 - **Speed.** Each map is compiled once. A built-in source generator also writes plain C# for maps it can reproduce exactly, which speeds up the first call and makes those maps work under Native AOT.
-- **Compile-time help.** Analyzers in the package warn about unmapped properties, incompatible types and circular references while you type.
+- **Compile-time help.** Analyzers in the package warn about unmapped destination properties (`AMS001`), incompatible types (`AMS002`), circular references (`AMS003`) and unused source members when source-member validation is enabled (`AMS004`) while you type.
 
 AutoMapSharp targets .NET Standard 2.0, .NET 8 and .NET 9, so it runs on .NET Framework 4.7.2 and later as well as modern .NET.
 

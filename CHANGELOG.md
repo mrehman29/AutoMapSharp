@@ -2,7 +2,7 @@
 
 All notable changes to AutoMapSharp are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-20)
 
 - Added AMS004 for unused source members when source member validation is enabled, with an IDE exclusion fix.
 - Expanded source generator coverage for Native AOT polymorphic hierarchies and typed dictionary member key/value conversions.
@@ -12,13 +12,13 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 - Polymorphic dispatch in `Map` prefers a strictly more derived source type (including interfaces) before comparing destination depth. Projection (`ProjectTo`) dispatch is unchanged.
 - `UseValue(null)` on a non-nullable value-type member now throws `AutoMapSharpConfigurationException` at configuration/freeze/closure time instead of failing at map time; null constants remain valid for nullable value-type and reference-type members ([#76](https://github.com/mrehman29/AutoMapSharp/issues/76)).
 
-The first stable release of AutoMapSharp. This section is finalized when the release is tagged.
+The first stable release of AutoMapSharp.
 
 - **Stable versioning.** Promoted from preview to 1.0.0. From this release on, AutoMapSharp follows Semantic Versioning 2.0.
 - **Public API frozen.** The public API is kept backwards compatible, both binary and source, for every 1.x release.
 - **Packages.** The mapping engine, `AutoMapSharp.Extensions.DependencyInjection`, `AutoMapSharp.Collections`, `AutoMapSharp.MigrationAnalyzer` and the `dotnet-automapsharp-migrate` tool all ship as 1.0.0.
 - **Public API baseline.** The public API of `AutoMapSharp`, `AutoMapSharp.Collections` and `AutoMapSharp.Extensions.DependencyInjection` is recorded in `PublicAPI.Shipped.txt` and checked on every build by `Microsoft.CodeAnalysis.PublicApiAnalyzers`, so an accidental breaking change fails the build.
-- **Diagnostics frozen.** AMS001 to AMS003 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
+- **Diagnostics frozen.** AMS001 to AMS004 and AMSMIG001 to AMSMIG008 are recorded in `AnalyzerReleases.Shipped.md` (Roslyn analyzer release tracking), and each diagnostic now links to its documentation.
 - **XML documentation.** Every public type and member is documented, and a missing comment now fails the build.
 - **`IncludeMembers`.** `DefineMap<S, D>().IncludeMembers(s => s.Child, ...)` inlines the members of child objects onto the destination, in compiled, interpreted and generated maps, projections, validation and the AMS001/AMS002 analyzers ([#13](https://github.com/mrehman29/AutoMapSharp/issues/13)).
 - **Member value resolvers.** Added `IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>` support for `ForProperty` and `ForPath`.

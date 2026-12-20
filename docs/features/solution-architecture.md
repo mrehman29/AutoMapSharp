@@ -34,7 +34,7 @@ AutoMapSharp is a cleanroom mapping library for modern and legacy .NET.
 │                  Roslyn Analyzers & CLI                │
 │    (AutoMapSharp.Analyzers & AutoMapSharp.Cli)          │
 │                                                        │
-│  • Compile-time diagnostics (AMS001, AMS002, AMS003)   │
+│  • Compile-time diagnostics (AMS001–AMS004)            │
 │  • Lightbulb quick fixes and CLI automated migrations  │
 └────────────────────────────────────────────────────────┘
 ```

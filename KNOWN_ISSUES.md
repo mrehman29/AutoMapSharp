@@ -1,6 +1,6 @@
 # Known Issues
 
-A code review on 2026-11-07 found the issues below. Each one has a regression test in `tests/AutoMapSharp.Tests/Regression/`, tagged with its finding ID.
+A code review on 2026-11-07 found the pre-release issues fixed in the `Fixed` table below. Each one has a regression test in `tests/AutoMapSharp.Tests/Regression/`, tagged with its finding ID.
 
 To run the tests for one finding:
 
@@ -8,9 +8,22 @@ To run the tests for one finding:
 dotnet test tests/AutoMapSharp.Tests --filter "Finding=F01"
 ```
 
-Every finding from the review is fixed and has a passing regression test. No known issues are open.
+Pre-release review findings are all fixed; validated post-GA product issues are listed below and tracked on GitHub.
 
 Features that are not supported yet are listed in the [AutoMapper parity matrix](docs/automapper-parity-matrix.md). To report a problem, open an issue at https://github.com/mrehman29/AutoMapSharp/issues.
+
+## Tracked post-GA issues
+
+These validated product issues are open and tracked for a post-GA release:
+
+| Issue | Summary |
+|---|---|
+| [#85](https://github.com/mrehman29/AutoMapSharp/issues/85) | `ForCtorParam(..., o => o.UseValue(null))` on a non-nullable value-type constructor parameter passes `ValidateConfiguration()` but throws `AutoMapSharpMappingException` (inner `ArgumentException`) at map/plan time. |
+| [#86](https://github.com/mrehman29/AutoMapSharp/issues/86) | `Fallback(null)` on a non-nullable value-type member throws at plan build/first `Map` when the source is nullable and is silently ignored when the source is non-nullable, instead of failing fast at configuration time. |
+| [#81](https://github.com/mrehman29/AutoMapSharp/issues/81) | `ValidateConfiguration()` skips constructor validation for value-type destinations, so missing or unresolvable constructor parameters on struct destinations are not reported. |
+| [#82](https://github.com/mrehman29/AutoMapSharp/issues/82) | `ValidateConfiguration()` does not check type conversions for constructor parameters, so incompatible constructor-parameter types are not reported. |
+
+CI/toolchain maintenance items ([#78](https://github.com/mrehman29/AutoMapSharp/issues/78), [#83](https://github.com/mrehman29/AutoMapSharp/issues/83), [#77](https://github.com/mrehman29/AutoMapSharp/issues/77), [#79](https://github.com/mrehman29/AutoMapSharp/issues/79)) and analyzer enhancements ([#73](https://github.com/mrehman29/AutoMapSharp/issues/73), [#74](https://github.com/mrehman29/AutoMapSharp/issues/74)) are tracked on GitHub issues but are not product known issues.
 
 ## Fixed
 
