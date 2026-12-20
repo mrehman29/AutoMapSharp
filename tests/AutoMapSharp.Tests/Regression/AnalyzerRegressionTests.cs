@@ -377,7 +377,7 @@ public class M : MappingModule
 
     private static string[] Ams004Members(ImmutableArray<Diagnostic> diagnostics) =>
         diagnostics.Where(d => d.Id == "AMS004")
-            .Select(d => d.Properties.TryGetValue("PropertyName", out var name) ? name : string.Empty)
+            .Select(d => d.Properties.TryGetValue("PropertyName", out var name) ? name ?? string.Empty : string.Empty)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
