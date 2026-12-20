@@ -51,17 +51,27 @@ Pull requests to `main` run `.github/workflows/benchmark-regression.yml` (`Bench
 To reproduce the same base-vs-head comparison locally (requires the .NET 8 SDK; rerunnable — the cleanup guards make a second run work):
 
 ```sh
-BASE_SHA=$(git rev-parse origin/main)
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+BASE_SHA="$(git rev-parse origin/main)"
+BASE_DIR="${TMPDIR:-/tmp}/automapsharp-bench-base-src"
+
+# Rerunnable cleanup guards (worktree registrations live in .git/worktrees/, so these
+# work from the repo root regardless of where BASE_DIR is).
 git worktree prune
-git worktree remove --force artifacts/base-src >/dev/null 2>&1 || true
-rm -rf artifacts/base-src artifacts/benchmarks artifacts/benchmarks-base
-git worktree add --detach artifacts/base-src "$BASE_SHA"
+git worktree remove --force "$BASE_DIR" >/dev/null 2>&1 || true
+rm -rf "$BASE_DIR" "$REPO_ROOT/artifacts/benchmarks" "$REPO_ROOT/artifacts/benchmarks-base"
+git worktree add --detach "$BASE_DIR" "$BASE_SHA"
 
-dotnet restore artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
-dotnet build artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
-dotnet run -c Release -f net8.0 --no-build --project artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks -- \
-  --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks-base
+# Base measurement: CWD inside $BASE_DIR so BenchmarkDotNet's project scan
+# (current directory + subfolders) sees only the base benchmark project.
+cd "$BASE_DIR"
+dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
+dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
+dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
+  --run --job short --filter '*.AutoMapSharp' --artifacts "$REPO_ROOT/artifacts/benchmarks-base"
 
+# Head measurement + comparison from the repo root (the scan sees only the head project).
+cd "$REPO_ROOT"
 dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
 dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
 dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
@@ -74,7 +84,7 @@ python3 scripts/check-benchmark-regression.py \
   --summary-file artifacts/benchmark-regression-summary.md
 ```
 
-`artifacts/` is gitignored, so the base worktree and output directories leave no git-status noise.
+The base worktree dir now lives **outside the repo** on purpose — BenchmarkDotNet scans the CWD and its subfolders for the benchmark project file, and two matching `AutoMapSharp.Benchmarks.csproj` files under one tree break both runs; the `artifacts/` output dirs remain gitignored.
 
 ### Baseline Provenance and Refresh
 

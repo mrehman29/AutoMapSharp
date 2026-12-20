@@ -109,17 +109,19 @@ jobs:
           fi
           git cat-file -e "${BASE_SHA}^{commit}"
 
-          # Rerunnable cleanup: prune clears stale registrations left by any previous
-          # rm -rf; remove --force clears a live registered worktree; rm -rf clears leftovers.
+          BASE_DIR="${RUNNER_TEMP:?}/automapsharp-base-src"
+          # Rerunnable cleanup guards: registrations live in .git/worktrees/, so these work
+          # from the repo root regardless of where BASE_DIR is.
           git worktree prune
-          git worktree remove --force artifacts/base-src >/dev/null 2>&1 || true
-          rm -rf artifacts/base-src artifacts/benchmarks artifacts/benchmarks-base
-          git worktree add --detach artifacts/base-src "$BASE_SHA"
+          git worktree remove --force "$BASE_DIR" >/dev/null 2>&1 || true
+          rm -rf "$BASE_DIR" "$GITHUB_WORKSPACE/artifacts/benchmarks" "$GITHUB_WORKSPACE/artifacts/benchmarks-base"
+          git worktree add --detach "$BASE_DIR" "$BASE_SHA"
 
-          dotnet restore artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
-          dotnet build artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
-          dotnet run -c Release -f net8.0 --no-build --project artifacts/base-src/benchmarks/AutoMapSharp.Benchmarks -- \
-            --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks-base
+          cd "$BASE_DIR"
+          dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
+          dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
+          dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
+            --run --job short --filter '*.AutoMapSharp' --artifacts "$GITHUB_WORKSPACE/artifacts/benchmarks-base"
 
       - name: Restore and build benchmarks (Release, net8.0)
         if: steps.changes.outputs.run == 'true'
