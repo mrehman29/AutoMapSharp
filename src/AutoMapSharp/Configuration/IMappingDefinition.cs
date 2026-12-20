@@ -21,6 +21,9 @@ public interface IPropertyMappingOptions<TSource, TDestination, TMember>
     /// <summary>
     /// Assigns a constant value to the destination property.
     /// </summary>
+    /// <exception cref="AutoMapSharp.Exceptions.AutoMapSharpConfigurationException">
+    /// <paramref name="value"/> is null and the destination member is a non-nullable value type.
+    /// </exception>
     IPropertyMappingOptions<TSource, TDestination, TMember> UseValue(TMember value);
 
     /// <summary>
@@ -163,6 +166,9 @@ public interface IPathMappingOptions<TSource, TDestination, TMember>
     /// <summary>
     /// Assigns a constant value to the nested member.
     /// </summary>
+    /// <exception cref="AutoMapSharp.Exceptions.AutoMapSharpConfigurationException">
+    /// <paramref name="value"/> is null and the destination member is a non-nullable value type.
+    /// </exception>
     IPathMappingOptions<TSource, TDestination, TMember> UseValue(TMember value);
 
     /// <summary>

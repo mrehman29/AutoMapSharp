@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
 using AutoMapSharp.Conventions;
+using AutoMapSharp.Exceptions;
+using AutoMapSharp.Execution;
 
 namespace AutoMapSharp.Configuration;
 
@@ -20,8 +22,24 @@ public sealed class PropertyRule
     public LambdaExpression? SourceExpression { get; internal set; }
     /// <summary>True when the member is skipped with <c>Skip()</c> and is never written.</summary>
     public bool IsIgnored { get; internal set; }
-    /// <summary>The constant value written to the member, set with <c>UseValue</c>. Only meaningful when <c>HasConstantValue</c> is true.</summary>
-    public object? ConstantValue { get; internal set; }
+    /// <summary>
+    /// The constant value written to the member, set with <c>UseValue</c>. Only meaningful when <c>HasConstantValue</c> is true.
+    /// </summary>
+    /// <remarks>
+    /// A <c>null</c> constant is only valid for nullable value-type and reference-type members. Setting <c>null</c> on a
+    /// non-nullable value-type member throws <see cref="AutoMapSharp.Exceptions.AutoMapSharpConfigurationException"/>.
+    /// </remarks>
+    public object? ConstantValue
+    {
+        get => _constantValue;
+        internal set
+        {
+            NullConstantValidation.ValidateConstant(value, DestinationMember);
+            _constantValue = value;
+        }
+    }
+
+    private object? _constantValue;
     /// <summary>True when a constant value has been configured, which distinguishes a configured null from no constant.</summary>
     public bool HasConstantValue { get; internal set; }
     /// <summary>A condition evaluated before the value is resolved. The member is only mapped when it returns true.</summary>
@@ -255,5 +273,86 @@ public sealed class TypeMappingDescriptor
     {
         SourceType = sourceType ?? throw new ArgumentNullException(nameof(sourceType));
         DestinationType = destinationType ?? throw new ArgumentNullException(nameof(destinationType));
+    }
+}
+
+/// <summary>
+/// Rejects a <c>null</c> constant configured for a non-nullable value-type member. The guarded
+/// <see cref="PropertyRule.ConstantValue"/> setter catches every route whose destination member is already closed,
+/// while <see cref="ValidateNullConstants"/> catches template rules whose destination member is still an open generic
+/// parameter, resolved against the closed destination type at closure time.
+/// </summary>
+internal static class NullConstantValidation
+{
+    internal static bool IsNonNullableValueType(MemberInfo member) =>
+        SourceMemberMatcher.MemberType(member) is Type t && t.IsValueType && Nullable.GetUnderlyingType(t) == null;
+
+    internal static void ValidateConstant(object? value, MemberInfo member)
+    {
+        if (value == null && IsNonNullableValueType(member))
+        {
+            throw new AutoMapSharpConfigurationException(Message(member.Name, SourceMemberMatcher.MemberType(member)));
+        }
+    }
+
+    internal static string Message(string memberName, Type memberType) =>
+        $"UseValue(null) is not valid for the non-nullable value-type member '{memberName}' " +
+        $"({memberType.FullName ?? memberType.Name}). A null constant is only valid for " +
+        "nullable value-type and reference-type members; use the type's default value or a nullable member instead.";
+
+    internal static void ValidateNullConstants(TypeMappingDescriptor effective)
+    {
+        foreach (var entry in effective.Rules)
+        {
+            string name = entry.Key;
+            var rule = entry.Value;
+            if (!rule.HasConstantValue || rule.ConstantValue != null) continue;
+
+            // Prefer the rule's own destination member when it is already closed: it names the exact member
+            // the configuration selected (e.g. typed ForProperty(d => d.Name, ...)), avoiding an IgnoreCase
+            // re-lookup that throws AmbiguousMatchException when a destination declares both `Name` and `name`.
+            // A template-copied rule still references the open generic member, so it is rebound against the
+            // CLOSED destination type.
+            var member = IsClosedMember(rule.DestinationMember)
+                ? rule.DestinationMember
+                : ResolveClosedMember(effective.DestinationType, rule.DestinationMember.Name);
+            if (member == null) continue;
+            var type = SourceMemberMatcher.MemberType(member);
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) == null)
+            {
+                throw new AutoMapSharpConfigurationException(NullConstantValidation.Message($"{effective.DestinationType.Name}.{name}", type));
+            }
+        }
+    }
+
+    private static bool IsClosedMember(MemberInfo member) =>
+        member.DeclaringType != null && !member.DeclaringType.ContainsGenericParameters;
+
+    private static MemberInfo? ResolveClosedMember(Type destinationType, string name)
+    {
+        // Exact-name lookup first, so a destination declaring both `Name` and `name` never reaches the
+        // IgnoreCase path. Fall back to a case-insensitive match only when the exact name misses and the
+        // match is unique.
+        var member = (MemberInfo?)destinationType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
+                     ?? destinationType.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+        if (member != null) return member;
+
+        MemberInfo? match = null;
+        foreach (var property in destinationType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match != null) return null; // ambiguous
+            match = property;
+        }
+
+        if (match != null) return match;
+        foreach (var field in destinationType.GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match != null) return null; // ambiguous
+            match = field;
+        }
+
+        return match;
     }
 }

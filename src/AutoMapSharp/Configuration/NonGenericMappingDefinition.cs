@@ -23,6 +23,9 @@ public interface IMemberOptions
     /// <summary>
     /// Assigns a constant value.
     /// </summary>
+    /// <exception cref="AutoMapSharp.Exceptions.AutoMapSharpConfigurationException">
+    /// <paramref name="value"/> is null and the destination member is a non-nullable value type.
+    /// </exception>
     IMemberOptions UseValue(object? value);
 
     /// <summary>
