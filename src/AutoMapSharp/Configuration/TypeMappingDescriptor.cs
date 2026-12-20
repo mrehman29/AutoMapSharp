@@ -302,8 +302,10 @@ internal static class NullConstantValidation
 
     internal static void ValidateNullConstants(TypeMappingDescriptor effective)
     {
-        foreach (var (name, rule) in effective.Rules)
+        foreach (var entry in effective.Rules)
         {
+            string name = entry.Key;
+            var rule = entry.Value;
             if (!rule.HasConstantValue || rule.ConstantValue != null) continue;
             // Resolve on the CLOSED destination type, not rule.DestinationMember, which may
             // still be an open generic parameter for template-copied rules.
