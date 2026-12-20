@@ -56,8 +56,15 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         var moduleClass = invocation.FirstAncestorOrSelf<ClassDeclarationSyntax>();
         if (moduleClass != null)
         {
-            foreach (var include in chainedCalls.Where(c => c.MethodName == "IncludeBase" && c.BaseSourceType != null && c.BaseDestinationType != null).ToArray())
+            // IncludeBase calls in fluent (execution) order; a later base map's rule replaces an earlier base map's
+            // rule wholesale per name (FrozenConfiguration.cs:252-263).
+            var includeBases = chainedCalls
+                .Where(c => c.MethodName == "IncludeBase" && c.BaseSourceType != null && c.BaseDestinationType != null)
+                .Reverse()
+                .ToList();
+            for (int baseOrder = 0; baseOrder < includeBases.Count; baseOrder++)
             {
+                var include = includeBases[baseOrder];
                 foreach (var baseMap in moduleClass.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
                     var baseSymbol = context.SemanticModel.GetSymbolInfo(baseMap).Symbol as IMethodSymbol;
@@ -68,7 +75,11 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     while (baseTop.Parent is MemberAccessExpressionSyntax baseAccess && baseAccess.Parent is InvocationExpressionSyntax parent) baseTop = parent;
                     var inheritedCalls = CollectChainedCalls(baseTop, baseMap, context.SemanticModel)
                         .Where(c => c.MethodName is "ForProperty" or "ForPath" or "ForCtorParam" or "ForSourceMember" or "MaxDepth" or "PreserveReferences");
-                    foreach (var inherited in inheritedCalls) inherited.IsInherited = true;
+                    foreach (var inherited in inheritedCalls)
+                    {
+                        inherited.IsInherited = true;
+                        inherited.BaseMapOrder = baseOrder;
+                    }
                     chainedCalls.AddRange(inheritedCalls);
                 }
             }
@@ -104,20 +115,19 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // Per-name effective ForProperty rules: a map's own rules replace inherited ones wholesale per name
-        // (FrozenConfiguration.cs:263,284), so only the own calls are kept when present.
+        // Per-name effective ForProperty rules: each included base map's rule replaces an earlier base map's
+        // rule wholesale per name (FrozenConfiguration.cs:252-263), and the map's own rules replace inherited
+        // ones (FrozenConfiguration.cs:263,284).
         var ownForProperty = chainedCalls.Where(c => c.MethodName == "ForProperty" && c.DestinationPropertyName != null && !c.IsInherited);
         var inheritedForProperty = chainedCalls.Where(c => c.MethodName == "ForProperty" && c.DestinationPropertyName != null && c.IsInherited);
-        var forPropertyCalls = new Dictionary<string, List<ChainedCall>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in ownForProperty.GroupBy(c => c.DestinationPropertyName!, StringComparer.OrdinalIgnoreCase))
-            forPropertyCalls[group.Key] = group.ToList();
-        foreach (var group in inheritedForProperty.GroupBy(c => c.DestinationPropertyName!, StringComparer.OrdinalIgnoreCase))
-            if (!forPropertyCalls.ContainsKey(group.Key))
-                forPropertyCalls[group.Key] = group.ToList();
-        var effectivePropertyRules = forPropertyCalls.ToDictionary(
-            kv => kv.Key,
-            kv => ComputeEffectiveRule(kv.Value),
-            StringComparer.OrdinalIgnoreCase);
+        var effectivePropertyRules = new Dictionary<string, EffectivePropertyRule>(StringComparer.OrdinalIgnoreCase);
+        foreach (var baseGroup in inheritedForProperty.GroupBy(c => c.BaseMapOrder).OrderBy(g => g.Key))
+        {
+            foreach (var nameGroup in baseGroup.GroupBy(c => c.DestinationPropertyName!, StringComparer.OrdinalIgnoreCase))
+                effectivePropertyRules[nameGroup.Key] = ComputeEffectiveRule(nameGroup.ToList());
+        }
+        foreach (var ownGroup in ownForProperty.GroupBy(c => c.DestinationPropertyName!, StringComparer.OrdinalIgnoreCase))
+            effectivePropertyRules[ownGroup.Key] = ComputeEffectiveRule(ownGroup.ToList());
 
         var memberList = ownChainedCalls.FirstOrDefault(c => c.MethodName == "ValidateMembers")?.MemberListValue ?? 0;
         var validateDestination = memberList == 0;
@@ -482,7 +492,8 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         {
             foreach (var method in extensionType.GetMembers().OfType<IMethodSymbol>())
             {
-                if (!method.IsExtensionMethod || method.Parameters.Length != 1 || method.ReturnsVoid ||
+                if (method.DeclaredAccessibility != Accessibility.Public || !method.IsExtensionMethod || !method.IsStatic ||
+                    method.IsGenericMethod || method.Parameters.Length != 1 || method.ReturnsVoid ||
                     !IsSameOrBase(method.Parameters[0].Type, sourceType))
                 {
                     continue;
@@ -500,7 +511,7 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         {
             foreach (var method in current.GetMembers().OfType<IMethodSymbol>())
             {
-                if (method.IsStatic || method.Parameters.Length != 0 || method.ReturnsVoid || method.MethodKind != MethodKind.Ordinary)
+                if (!IsMappableSourceMethod(method))
                 {
                     continue;
                 }
@@ -514,6 +525,27 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Mirrors the runtime's <c>FlatteningResolver.IsMappableMethod</c> and public-instance reflection lookup:
+    /// only plain public parameterless instance methods that do not override an <c>object</c> member.
+    /// </summary>
+    private static bool IsMappableSourceMethod(IMethodSymbol method)
+    {
+        if (method.DeclaredAccessibility != Accessibility.Public || method.IsStatic ||
+            method.Parameters.Length != 0 || method.ReturnsVoid || method.MethodKind != MethodKind.Ordinary ||
+            method.IsGenericMethod)
+        {
+            return false;
+        }
+
+        for (var overridden = method.OverriddenMethod; overridden != null; overridden = overridden.OverriddenMethod)
+        {
+            if (overridden.ContainingType?.SpecialType == SpecialType.System_Object) return false;
+        }
+
+        return true;
     }
 
     private static bool IsSameOrBase(ITypeSymbol candidate, INamedTypeSymbol type)
@@ -967,11 +999,105 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
     /// <summary>
     /// Reads the option invocations of one <c>ForProperty</c> call. <c>Skip</c>/<c>UseValue</c> are sticky presence
     /// flags; the source expression and resolver classification follow last-writer-wins in execution order
-    /// (MappingDefinition.cs:25-36,58-77,95-142).
+    /// (MappingDefinition.cs:25-36,58-77,95-142). Only fluent chains rooted at the options lambda parameter are
+    /// option calls; invocations inside argument lambdas (such as <c>s.Items.Skip(1)</c>) are not.
     /// </summary>
     private static void AnalyzeForPropertyOptions(ChainedCall call, ExpressionSyntax options, SemanticModel model)
     {
-        foreach (var invocation in options.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        var lambda = options as LambdaExpressionSyntax;
+        var body = lambda?.Body;
+        var parameterName = GetLambdaParameterName(lambda);
+        if (body is BlockSyntax block)
+        {
+            // Top-level statements execute in document order; the last statement carrying an option wins. Within a
+            // statement the fluent chain's outermost invocation executes last.
+            foreach (var statement in block.Statements)
+            {
+                if (statement is ExpressionStatementSyntax expressionStatement)
+                {
+                    ApplyOptionChain(call, expressionStatement.Expression, parameterName, model);
+                }
+                else if (statement is LocalDeclarationStatementSyntax localDeclaration)
+                {
+                    foreach (var variable in localDeclaration.Declaration.Variables)
+                    {
+                        if (variable.Initializer != null)
+                        {
+                            ApplyOptionChain(call, variable.Initializer.Value, parameterName, model);
+                        }
+                    }
+                }
+            }
+        }
+        else if (body is ExpressionSyntax expressionBody)
+        {
+            ApplyOptionChain(call, expressionBody, parameterName, model);
+        }
+        else
+        {
+            // Non-lambda options (not reachable for the generic ForProperty): keep the union fallback.
+            RecordOptionFlags(call, options.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>());
+            call.SourceMemberNames.AddRange(ExtractSourceNames(options));
+        }
+    }
+
+    private static string? GetLambdaParameterName(LambdaExpressionSyntax? lambda) => lambda switch
+    {
+        SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText,
+        ParenthesizedLambdaExpressionSyntax paren when paren.ParameterList.Parameters.Count > 0 =>
+            paren.ParameterList.Parameters[0].Identifier.ValueText,
+        _ => null
+    };
+
+    /// <summary>
+    /// The invocations of one fluent option chain rooted at the options lambda parameter, outermost (last-executed)
+    /// first. The receiver chain stops at the lambda parameter, so calls inside argument lambdas are ignored.
+    /// </summary>
+    private static List<InvocationExpressionSyntax> GetOptionChainCalls(ExpressionSyntax? expression, string? parameterName)
+    {
+        var calls = new List<InvocationExpressionSyntax>();
+        var current = expression;
+        while (current is ParenthesizedExpressionSyntax parenthesized) current = parenthesized.Expression;
+        while (current is InvocationExpressionSyntax invocation &&
+               invocation.Expression is MemberAccessExpressionSyntax access)
+        {
+            calls.Add(invocation);
+            current = access.Expression;
+            while (current is ParenthesizedExpressionSyntax innerParenthesized) current = innerParenthesized.Expression;
+        }
+
+        if (parameterName != null && !(current is IdentifierNameSyntax id && id.Identifier.ValueText == parameterName))
+        {
+            return new List<InvocationExpressionSyntax>();
+        }
+
+        return calls;
+    }
+
+    private static void ApplyOptionChain(ChainedCall call, ExpressionSyntax expression, string? parameterName, SemanticModel model)
+    {
+        var invocations = GetOptionChainCalls(expression, parameterName);
+        if (invocations.Count == 0) return;
+
+        RecordOptionFlags(call, invocations);
+
+        var sourceSetter = invocations.FirstOrDefault(IsSourceSetterInvocation);
+        if (sourceSetter != null)
+        {
+            call.SourceMemberNames.Clear();
+            call.SourceMemberNames.AddRange(ExtractSourceNamesFromInvocation(sourceSetter));
+        }
+
+        var mapWith = invocations.FirstOrDefault(i => GetInvocationMethodName(i) == "MapWith");
+        if (mapWith != null)
+        {
+            ApplyMapWith(call, mapWith, model);
+        }
+    }
+
+    private static void RecordOptionFlags(ChainedCall call, IEnumerable<InvocationExpressionSyntax> invocations)
+    {
+        foreach (var invocation in invocations)
         {
             switch (GetInvocationMethodName(invocation))
             {
@@ -992,76 +1118,43 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
                     break;
             }
         }
+    }
 
-        var lambda = options as LambdaExpressionSyntax;
-        var body = lambda?.Body;
-        if (body is BlockSyntax block)
-        {
-            // Top-level statements execute in document order; the last statement carrying an option wins. Within a
-            // statement the fluent chain's outermost invocation (first in pre-order) executes last.
-            foreach (var statement in block.Statements.OfType<ExpressionStatementSyntax>())
-            {
-                var statementInvocations = statement.Expression.DescendantNodesAndSelf()
-                    .OfType<InvocationExpressionSyntax>().ToList();
-
-                var sourceSetter = statementInvocations.FirstOrDefault(IsSourceSetterInvocation);
-                if (sourceSetter != null)
-                {
-                    call.SourceMemberNames.Clear();
-                    call.SourceMemberNames.AddRange(ExtractSourceNamesFromInvocation(sourceSetter));
-                }
-
-                var mapWith = statementInvocations.FirstOrDefault(i => GetInvocationMethodName(i) == "MapWith");
-                if (mapWith != null)
-                {
-                    (call.ResolverIsMemberResolver, call.ResolverIsPropertyResolver) = ClassifyResolver(mapWith, model);
-                }
-            }
-        }
-        else if (body is ExpressionSyntax expressionBody)
-        {
-            // Expression body: the outermost invocation (first in pre-order) executes last.
-            var invocations = expressionBody.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().ToList();
-
-            var sourceSetter = invocations.FirstOrDefault(IsSourceSetterInvocation);
-            if (sourceSetter != null)
-            {
-                call.SourceMemberNames.AddRange(ExtractSourceNamesFromInvocation(sourceSetter));
-            }
-
-            var mapWith = invocations.FirstOrDefault(i => GetInvocationMethodName(i) == "MapWith");
-            if (mapWith != null)
-            {
-                (call.ResolverIsMemberResolver, call.ResolverIsPropertyResolver) = ClassifyResolver(mapWith, model);
-            }
-        }
-        else
-        {
-            // Non-lambda options (not reachable for the generic ForProperty): keep the union fallback.
-            call.SourceMemberNames.AddRange(ExtractSourceNames(options));
-        }
+    private static void ApplyMapWith(ChainedCall call, InvocationExpressionSyntax mapWith, SemanticModel model)
+    {
+        var (member, property, unresolved) = ClassifyResolver(mapWith, model);
+        call.ResolverIsMemberResolver = unresolved ? (bool?)null : member;
+        call.ResolverIsPropertyResolver = unresolved ? (bool?)null : property;
+        call.ResolverUnresolved = unresolved;
     }
 
     /// <summary>
     /// Classifies a <c>MapWith</c> resolver type as an <c>IMemberValueResolver</c> and/or <c>IPropertyResolver</c> by
-    /// definition match of its implemented interfaces.
+    /// definition match of its implemented interfaces. A resolver type expression that cannot be resolved (a
+    /// non-<c>typeof</c> expression, or a local alias other than a simple <c>typeof</c> chain) is reported as
+    /// unresolved rather than as a known non-member resolver.
     /// </summary>
-    private static (bool Member, bool Property) ClassifyResolver(InvocationExpressionSyntax mapWith, SemanticModel model)
+    private static (bool Member, bool Property, bool Unresolved) ClassifyResolver(InvocationExpressionSyntax mapWith, SemanticModel model)
     {
         ITypeSymbol? resolverType = null;
         if (mapWith.Expression is MemberAccessExpressionSyntax mae && mae.Name is GenericNameSyntax generic &&
             generic.TypeArgumentList.Arguments.Count > 0)
         {
-            resolverType = model.GetTypeInfo(generic.TypeArgumentList.Arguments[0]).Type;
+            var argument = generic.TypeArgumentList.Arguments[0];
+            if (model.SyntaxTree == argument.SyntaxTree)
+            {
+                var type = model.GetTypeInfo(argument).Type;
+                if (type != null && type.TypeKind != TypeKind.Error) resolverType = type;
+            }
         }
-        else if (mapWith.ArgumentList.Arguments.FirstOrDefault()?.Expression is TypeOfExpressionSyntax typeOf)
+        else if (mapWith.ArgumentList.Arguments.FirstOrDefault()?.Expression is ExpressionSyntax resolverExpression)
         {
-            resolverType = model.GetTypeInfo(typeOf.Type).Type;
+            resolverType = ResolveResolverType(resolverExpression, model, 0);
         }
 
-        if (resolverType is not INamedTypeSymbol named)
+        if (resolverType is not INamedTypeSymbol named || named.TypeKind == TypeKind.Error)
         {
-            return (false, false);
+            return (false, false, true);
         }
 
         bool member = false;
@@ -1073,7 +1166,44 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             if (definition.Name == "IMemberValueResolver" && definition.Arity == 4) member = true;
             if (definition.Name == "IPropertyResolver" && definition.Arity == 3) property = true;
         }
-        return (member, property);
+        return (member, property, false);
+    }
+
+    private static ITypeSymbol? ResolveResolverType(ExpressionSyntax expression, SemanticModel model, int depth)
+    {
+        if (depth > 8) return null;
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+        while (expression is PostfixUnaryExpressionSyntax postfix &&
+               postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+        {
+            expression = postfix.Operand;
+        }
+
+        if (expression is TypeOfExpressionSyntax typeOf)
+        {
+            if (model.SyntaxTree != typeOf.SyntaxTree) return null;
+            var type = model.GetTypeInfo(typeOf.Type).Type;
+            return type != null && type.TypeKind != TypeKind.Error ? type : null;
+        }
+
+        // Resolve a simple local alias such as `var resolverType = typeof(MemberResolver);`.
+        if (model.SyntaxTree == expression.SyntaxTree &&
+            model.GetSymbolInfo(expression).Symbol is ILocalSymbol local)
+        {
+            foreach (var reference in local.DeclaringSyntaxReferences)
+            {
+                if (reference.SyntaxTree == model.SyntaxTree &&
+                    reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } initializer })
+                {
+                    return ResolveResolverType(initializer.Value, model, depth + 1);
+                }
+            }
+        }
+
+        return null;
     }
 
     private static string? ExtractPropertyName(ExpressionSyntax expression)
@@ -1142,10 +1272,12 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         public bool HasResolverType { get; set; }
         public bool HasMemberResolver { get; set; }
         public bool HasPropertyResolver { get; set; }
+        public bool HasUnresolvedResolver { get; set; }
 
         public bool UsesMemberValueResolver =>
-            HasResolverType && HasMemberResolver &&
-            (HasSourceExpression || HasSourceMemberName || !HasPropertyResolver);
+            HasResolverType &&
+            (HasUnresolvedResolver ||
+             (HasMemberResolver && (HasSourceExpression || HasSourceMemberName || !HasPropertyResolver)));
     }
 
     private static EffectivePropertyRule ComputeEffectiveRule(List<ChainedCall> calls)
@@ -1173,11 +1305,12 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
         foreach (var call in calls)
         {
-            if (call.ResolverIsMemberResolver.HasValue || call.ResolverIsPropertyResolver.HasValue)
+            if (call.ResolverUnresolved.HasValue)
             {
                 eff.HasResolverType = true;
-                eff.HasMemberResolver = call.ResolverIsMemberResolver == true;
-                eff.HasPropertyResolver = call.ResolverIsPropertyResolver == true;
+                eff.HasUnresolvedResolver = call.ResolverUnresolved == true;
+                eff.HasMemberResolver = call.ResolverUnresolved == false && call.ResolverIsMemberResolver == true;
+                eff.HasPropertyResolver = call.ResolverUnresolved == false && call.ResolverIsPropertyResolver == true;
                 break;
             }
         }
@@ -1200,6 +1333,10 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         public bool UsesConvertUsingSource { get; set; }
         public bool? ResolverIsMemberResolver { get; set; }
         public bool? ResolverIsPropertyResolver { get; set; }
+        /// <summary>Null = no <c>MapWith</c>; true = <c>MapWith</c> whose resolver type could not be resolved; false = resolved.</summary>
+        public bool? ResolverUnresolved { get; set; }
+        /// <summary>-1 for own calls; otherwise the 0-based position of the <c>IncludeBase</c> call this call was inherited from, in fluent order.</summary>
+        public int BaseMapOrder { get; set; } = -1;
         public ITypeSymbol? BaseSourceType { get; set; }
         public ITypeSymbol? BaseDestinationType { get; set; }
         public List<string> SourceMemberNames { get; } = new();
