@@ -375,6 +375,12 @@ public class M : MappingModule
     private static bool IsAms004For(Diagnostic d, string member) =>
         d.Id == "AMS004" && d.Properties.TryGetValue("PropertyName", out var name) && name == member;
 
+    private static string[] Ams004Members(ImmutableArray<Diagnostic> diagnostics) =>
+        diagnostics.Where(d => d.Id == "AMS004")
+            .Select(d => d.Properties.TryGetValue("PropertyName", out var name) ? name : string.Empty)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
     [Fact]
     [Trait("Issue", "45")]
     public async Task AMS004_ForCtorParamRuleSatisfiesConstructorGate()
@@ -520,5 +526,443 @@ public class M : MappingModule { public M(){
         var diagnostics = await AnalyzeCompilingAsync(code);
         Assert.DoesNotContain(diagnostics, d => IsAms004For(d, "Id"));
         Assert.Contains(diagnostics, d => IsAms004For(d, "Extra"));
+    }
+
+    // Issue #72: the AMS004 constructor gate counts non-ignored ForProperty rules and matches ctor parameters
+    // with the runtime source-member matching (conventions + flattening), plus the PropertyRule field model.
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyUseValueOnCtorParam_ConsumesNothing()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.UseValue(""fixed"")); } }";
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyUseValue_CountsInGate_NoSameNamedSource()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int Id {get;set;} public int Extra {get;set;} }
+public class D { public string FullName {get;set;} = """"; public D(int id, string fullName) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.FullName, o=>o.UseValue("""")); } }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyMapSourceOnCtorParam_ConsumesLambdaSource()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.MapSource(s=>s.Other)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertySkipOnCtorParam_ConsumesNothing()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.Skip()); } }";
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyMemberResolverOnCtorParam_CreditsConventionMatch()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.MapWith(typeof(MemberResolver))); } }";
+        Assert.Equal(new[] { "Extra", "Other" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyPropertyResolverOnlyOnCtorParam_CreditsNothing()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class SourceOnlyResolver : IPropertyResolver<S, D, string> {
+    public string Resolve(S s, D d, ResolutionContext c) => s.Text; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.MapWith(typeof(SourceOnlyResolver))); } }";
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyMapWithLambdaOnCtorParam_ConsumesLambdaSource()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class R : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.MapWith<R,string>(s=>s.Other)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyConvertUsingLambdaOnCtorParam_ConsumesLambdaSource()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class C : IValueConverter<string, string> {
+    public string Convert(string sourceMember, ResolutionContext context) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.ConvertUsing<C,string>(s=>s.Other)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_PlainForPropertyRule_FallsThroughToConvention()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.Text, o=>o.If((s,d)=>true)); } }";
+        Assert.Equal(new[] { "Extra", "Other" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_PrefixConventionCtorParam()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string m_Title {get;set;} = """"; public int Extra {get;set;} }
+public class D { public D(string title) { } }
+public class M : MappingModule { public M(){ RecognizePrefixes(""m_""); DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_SuffixConventionCtorParam()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string TitleModel {get;set;} = """"; public int Extra {get;set;} }
+public class D { public D(string title) { } }
+public class M : MappingModule { public M(){ RecognizeSuffixes(""Model""); DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_FlattenedCtorParam_SelectsLargerCtor()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class Customer { public string Name {get;set;} = """"; }
+public class S { public int A {get;set;} public Customer Customer {get;set;} = new(); public int Extra {get;set;} }
+public class D { public D(int a) { } public D(int a, string customerName) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source); } }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_SkippedMapSourceRule_OrdinaryMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+using System;
+public class ConvSource { public DateTime Value {get;set;} public string Extra {get;set;} = """"; }
+public class ConvDest { public int Text {get;set;} public string Extra {get;set;} = """"; }
+public class M : MappingModule { public M(){ DefineMap<ConvSource,ConvDest>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.Value).Skip()); } }";
+        Assert.Equal(new[] { "Value" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_LargerConstructorSwitch_DropsConsumedSource()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public int A {get;set;} public int B {get;set;} }
+public class D { public string C {get;set;} = """"; public D(int a) { } public D(int b, string c) { } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source).ForProperty(d=>d.C, o=>o.UseValue("""")); } }";
+        Assert.Equal(new[] { "A" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_IncludeBaseForPropertyForConstructorGate()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class BS { public int Id {get;set;} }
+public class BD { public string FullName {get;set;} = """"; }
+public class DS : BS { public int Extra {get;set;} }
+public class DD : BD { public DD(int id, string fullName) { } }
+public class M : MappingModule { public M(){
+  DefineMap<BS,BD>().ValidateMembers(MemberList.None).ForProperty(d=>d.FullName, o=>o.UseValue(""""));
+  DefineMap<DS,DD>().IncludeBase<BS,BD>().ValidateMembers(MemberList.Source);
+} }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_MapWithMemberResolverThenMapSource_ConsumesLambda()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapWith(typeof(MemberResolver)).MapSource(s=>s.Other)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_MapWithMemberResolverAndMapSource_TwoCalls_ConsumesLambda()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapWith(typeof(MemberResolver)))
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.Other)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_TwoMapSourceCalls_LastWins()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string A {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.A))
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.Other)); } }";
+        Assert.Equal(new[] { "A", "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_IncludeBaseOwnForPropertyOverridesBaseRule()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class BS { public string FullName {get;set;} = """"; public int Extra {get;set;} }
+public class BD { public string FullName {get;set;} = """"; }
+public class DS : BS { }
+public class DD : BD { public DD(string fullName) { } }
+public class M : MappingModule { public M(){
+  DefineMap<BS,BD>().ValidateMembers(MemberList.None).ForProperty(d=>d.FullName, o=>o.UseValue(""x""));
+  DefineMap<DS,DD>().IncludeBase<BS,BD>().ValidateMembers(MemberList.Source).ForProperty(d=>d.FullName, o=>o.If((s,d)=>true));
+} }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_TwoMapSourceOneLambda_LastWins()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public string A {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.A).MapSource(s=>s.Other)); } }";
+        Assert.Equal(new[] { "A", "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_OrderedMapWithOneLambda_LastMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public sealed class SourceOnlyResolver : IPropertyResolver<S, D, string> {
+    public string Resolve(S s, D d, ResolutionContext c) => s.Text; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapWith(typeof(SourceOnlyResolver)).MapWith(typeof(MemberResolver))); } }";
+        Assert.Equal(new[] { "Extra", "Other" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_OrderedMapWithOneLambda_LastProperty()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public sealed class SourceOnlyResolver : IPropertyResolver<S, D, string> {
+    public string Resolve(S s, D d, ResolutionContext c) => s.Text; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapWith(typeof(MemberResolver)).MapWith(typeof(SourceOnlyResolver))); } }";
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPathMapSource_ConsumesSourceMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class Item { public string City {get;set;} = """"; public int Extra {get;set;} }
+public class Address { public string Town {get;set;} = """"; }
+public class Shipment { public Address? Destination {get;set;} }
+public class M : MappingModule { public M(){ DefineMap<Item, Shipment>().ValidateMembers(MemberList.Source)
+    .ForPath(d=>d.Destination!.Town, o=>o.MapSource(s=>s.City)); } }";
+        Assert.Equal(new[] { "Extra" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_BlockLambdaTwoMapSource_LastWins()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public string A {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o => { o.MapSource(s=>s.A); o.MapSource(s=>s.Other); }); } }";
+        Assert.Equal(new[] { "A", "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_BlockLambdaOrderedMapWith_LastMember()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public sealed class SourceOnlyResolver : IPropertyResolver<S, D, string> {
+    public string Resolve(S s, D d, ResolutionContext c) => s.Text; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o => { o.MapWith(typeof(SourceOnlyResolver)); o.MapWith(typeof(MemberResolver)); }); } }";
+        Assert.Equal(new[] { "Extra", "Other" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_BlockLambdaOrderedMapWith_LastProperty()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public sealed class SourceOnlyResolver : IPropertyResolver<S, D, string> {
+    public string Resolve(S s, D d, ResolutionContext c) => s.Text; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o => { o.MapWith(typeof(MemberResolver)); o.MapWith(typeof(SourceOnlyResolver)); }); } }";
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_MapSourceThenIf_KeepsSourceExpression()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o=>o.MapSource(s=>s.Other))
+    .ForProperty(d=>d.Text, o=>o.If((s,d)=>true)); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_BlockLambdaMapSourceThenIf_ConsumesOther()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o => { o.MapSource(s=>s.Other).If((s,d)=>true); }); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_BlockLambdaMapSourceThenMapWith_ConsumesOther()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class D { public string Text {get;set;} = """"; public D(string text) { Text = text; } }
+public sealed class MemberResolver : IMemberValueResolver<S, D, string, string> {
+    public string Resolve(S s, D d, string sourceMember, string destMember, ResolutionContext c) => sourceMember; }
+public class M : MappingModule { public M(){ DefineMap<S,D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d=>d.Text, o => { o.MapSource(s=>s.Other).MapWith(typeof(MemberResolver)); }); } }";
+        Assert.Equal(new[] { "Extra", "Text" }, Ams004Members(await AnalyzeCompilingAsync(code)));
+    }
+
+    // Issue #72 runtime-parity probes: the analyzer's AMS004 set equals the runtime validator's UnmappedSourceMembers.
+
+    public class P11S { public string Text { get; set; } = ""; public string Other { get; set; } = ""; public int Extra { get; set; } }
+    public class P11D { public string Text { get; set; } = ""; public P11D(string text) { Text = text; } }
+    public class P11M : MappingModule
+    {
+        public P11M() => DefineMap<P11S, P11D>().ValidateMembers(AutoMapSharp.Configuration.MemberList.Source)
+            .ForProperty(d => d.Text, o => o.UseValue("fixed"));
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ForPropertyUseValueOnCtorParam_RuntimeAgrees()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class P11S { public string Text {get;set;} = """"; public string Other {get;set;} = """"; public int Extra {get;set;} }
+public class P11D { public string Text {get;set;} = """"; public P11D(string text) { Text = text; } }
+public class P11M : MappingModule { public P11M() => DefineMap<P11S,P11D>().ValidateMembers(MemberList.Source)
+    .ForProperty(d => d.Text, o => o.UseValue(""fixed"")); }";
+
+        var analyzer = Ams004Members(await AnalyzeCompilingAsync(code));
+        var runtime = new MapEngine(new P11M()).ValidateConfiguration().Errors.Single()
+            .UnmappedSourceMembers.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(new[] { "Extra", "Other", "Text" }, analyzer);
+        Assert.Equal(analyzer, runtime);
+    }
+
+    public class P12Customer { public string Name { get; set; } = ""; }
+    public class P12S { public P12Customer Customer { get; set; } = new(); public string m_Title { get; set; } = ""; public int Extra { get; set; } }
+    public class P12D { public P12D(string title, string customerName) { } }
+    public class P12M : MappingModule
+    {
+        public P12M()
+        {
+            RecognizePrefixes("m_");
+            DefineMap<P12S, P12D>().ValidateMembers(AutoMapSharp.Configuration.MemberList.Source);
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "72")]
+    public async Task AMS004_ConventionFlattenedCtorParam_RuntimeAgrees()
+    {
+        const string code = @"using AutoMapSharp; using AutoMapSharp.Configuration;
+public class P12Customer { public string Name {get;set;} = """"; }
+public class P12S { public P12Customer Customer {get;set;} = new(); public string m_Title {get;set;} = """"; public int Extra {get;set;} }
+public class P12D { public P12D(string title, string customerName) { } }
+public class P12M : MappingModule { public P12M() { RecognizePrefixes(""m_""); DefineMap<P12S,P12D>().ValidateMembers(MemberList.Source); } }";
+
+        var analyzer = Ams004Members(await AnalyzeCompilingAsync(code));
+        var runtime = new MapEngine(new P12M()).ValidateConfiguration().Errors.Single()
+            .UnmappedSourceMembers.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(new[] { "Extra" }, analyzer);
+        Assert.Equal(analyzer, runtime);
     }
 }
