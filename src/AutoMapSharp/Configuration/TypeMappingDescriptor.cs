@@ -307,10 +307,15 @@ internal static class NullConstantValidation
             string name = entry.Key;
             var rule = entry.Value;
             if (!rule.HasConstantValue || rule.ConstantValue != null) continue;
-            // Resolve on the CLOSED destination type, not rule.DestinationMember, which may
-            // still be an open generic parameter for template-copied rules.
-            var member = (MemberInfo?)effective.DestinationType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
-                         ?? effective.DestinationType.GetField(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+
+            // Prefer the rule's own destination member when it is already closed: it names the exact member
+            // the configuration selected (e.g. typed ForProperty(d => d.Name, ...)), avoiding an IgnoreCase
+            // re-lookup that throws AmbiguousMatchException when a destination declares both `Name` and `name`.
+            // A template-copied rule still references the open generic member, so it is rebound against the
+            // CLOSED destination type.
+            var member = IsClosedMember(rule.DestinationMember)
+                ? rule.DestinationMember
+                : ResolveClosedMember(effective.DestinationType, rule.DestinationMember.Name);
             if (member == null) continue;
             var type = SourceMemberMatcher.MemberType(member);
             if (type.IsValueType && Nullable.GetUnderlyingType(type) == null)
@@ -318,5 +323,36 @@ internal static class NullConstantValidation
                 throw new AutoMapSharpConfigurationException(NullConstantValidation.Message($"{effective.DestinationType.Name}.{name}", type));
             }
         }
+    }
+
+    private static bool IsClosedMember(MemberInfo member) =>
+        member.DeclaringType != null && !member.DeclaringType.ContainsGenericParameters;
+
+    private static MemberInfo? ResolveClosedMember(Type destinationType, string name)
+    {
+        // Exact-name lookup first, so a destination declaring both `Name` and `name` never reaches the
+        // IgnoreCase path. Fall back to a case-insensitive match only when the exact name misses and the
+        // match is unique.
+        var member = (MemberInfo?)destinationType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
+                     ?? destinationType.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+        if (member != null) return member;
+
+        MemberInfo? match = null;
+        foreach (var property in destinationType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match != null) return null; // ambiguous
+            match = property;
+        }
+
+        if (match != null) return match;
+        foreach (var field in destinationType.GetFields(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match != null) return null; // ambiguous
+            match = field;
+        }
+
+        return match;
     }
 }

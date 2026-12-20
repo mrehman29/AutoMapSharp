@@ -128,8 +128,10 @@ cfg.ForAllPropertyMaps(
     (rule, options) => options.UseValue(null));             // throws AutoMapSharpConfigurationException
 ```
 
-A hook whose predicate matches value-type members therefore throws when the engine is built. Filter the predicate by
-member type to keep the hook valid:
+A hook whose predicate matches value-type members throws when the map is built: at freeze for closed maps, or at
+closure for open generic maps. Filter the predicate by member type to keep the hook valid for closed maps. For a member
+that an open generic template configures, the predicate receives the open generic parameter. This filter does not
+exclude that member, so the hook throws when the template closes over a value type:
 
 ```csharp
 cfg.ForAllPropertyMaps(

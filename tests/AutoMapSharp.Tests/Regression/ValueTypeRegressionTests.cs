@@ -94,6 +94,12 @@ public class ValueTypeRegressionTests
     public class StructBox<T> where T : struct { public T Value { get; set; } }
     public class StructBoxDto<T> where T : struct { public T Value { get; set; } }
 
+    // Destination with two reference-type members that differ only in case. A typed
+    // ForProperty(d => d.Name, ...) selects the exact member, so null-constant validation must not
+    // re-resolve the name with IgnoreCase and throw AmbiguousMatchException.
+    public class DupCaseSource { public string? Name { get; set; } }
+    public class DupCaseDto { public string? Name { get; set; } public string? name { get; set; } }
+
     public class ValueTypeModule : MappingModule
     {
         public ValueTypeModule()
@@ -344,6 +350,15 @@ public class ValueTypeRegressionTests
         }
     }
 
+    private sealed class DupCaseUseValueModule : MappingModule
+    {
+        public DupCaseUseValueModule()
+        {
+            DefineMap<DupCaseSource, DupCaseDto>()
+                .ForProperty(d => d.Name, o => o.UseValue(null));
+        }
+    }
+
     [Fact]
     public void UseValue_Null_On_Int_Member_Throws_AtConfiguration()
     {
@@ -455,5 +470,16 @@ public class ValueTypeRegressionTests
         string typeParam = typeof(StructBox<>).GetGenericArguments()[0].Name; // "T"
         Assert.Contains("Value", ex.Message);
         Assert.Contains($"({typeParam})", ex.Message);
+    }
+
+    [Fact]
+    public void UseValue_Null_On_Typed_ForProperty_With_DuplicateCaseName_DoesNotThrow()
+    {
+        // Both destination members are reference types (string?), so UseValue(null) is valid for either case.
+        // Null-constant validation must use the exact member the typed ForProperty selected instead of an
+        // IgnoreCase re-lookup, which would throw AmbiguousMatchException for Name/name.
+        var engine = new MapEngine(new DupCaseUseValueModule());
+        var result = engine.Map<DupCaseSource, DupCaseDto>(new DupCaseSource { Name = "Alice" });
+        Assert.Null(result.Name);
     }
 }
