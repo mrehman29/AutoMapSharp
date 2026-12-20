@@ -96,6 +96,7 @@ internal sealed class FrozenConfiguration
         foreach (var effective in _ordered)
         {
             ApplyHooks(effective);
+            NullConstantValidation.ValidateNullConstants(effective);
         }
     }
 
@@ -166,6 +167,7 @@ internal sealed class FrozenConfiguration
         // Called under _closeLock by Find.
         var effective = BuildEffective(closed, new HashSet<(Type, Type)>());
         ApplyHooks(effective);
+        NullConstantValidation.ValidateNullConstants(effective);
         return effective;
     }
 

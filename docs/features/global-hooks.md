@@ -113,6 +113,32 @@ cfg.ForAllPropertyMaps(
 
 A member skipped by `ForAllPropertyMaps` counts as configured, so `AssertConfigurationIsValid()` does not report it.
 
+## Null constants on value-type members
+
+Both hook routes reject `UseValue(null)` on a non-nullable value-type member at freeze time, naming the member and its
+type, exactly like calling `UseValue(null)` directly:
+
+```csharp
+cfg.ForAllMaps((map, definition) =>
+    definition.ForProperty("Count", o => o.UseValue(null)));   // throws AutoMapSharpConfigurationException
+
+cfg.ForAllPropertyMaps(
+    rule => rule.DestinationMember.Name == "Count",
+    (rule, options) => options.UseValue(null));                // throws AutoMapSharpConfigurationException
+```
+
+A hook whose predicate matches value-type members therefore throws when the engine is built. Filter the predicate by
+member type to keep the hook valid:
+
+```csharp
+cfg.ForAllPropertyMaps(
+    rule => rule.DestinationMember is PropertyInfo { PropertyType: var t } &&
+            !(t.IsValueType && Nullable.GetUnderlyingType(t) == null),
+    (rule, options) => options.UseValue(null));
+```
+
+A `null` constant remains valid for nullable value-type (`int?`) and reference-type (`string`, `object`) members.
+
 ## Source generator and Native AOT
 
 Generated code is used only while the runtime map matches what was generated. When a hook adds `BeforeMap`/`AfterMap`

@@ -10,6 +10,7 @@ All notable changes to AutoMapSharp are listed here. The project follows [Semant
 - Mapping into an existing destination with a derived source now maps into that destination using the most specific compatible `Include`/`IncludeAllDerived` map, instead of allocating a new object.
 - Added a nightly fuzz and stress suite (`tests/AutoMapSharp.FuzzTests`, `.github/workflows/nightly-fuzz.yml`) for cyclic, shared and deeply nested graphs in every engine mode, with seed replay and a failure issue alert. PR CI builds it but does not run it ([#29](https://github.com/mrehman29/AutoMapSharp/issues/29)).
 - Polymorphic dispatch in `Map` prefers a strictly more derived source type (including interfaces) before comparing destination depth. Projection (`ProjectTo`) dispatch is unchanged.
+- `UseValue(null)` on a non-nullable value-type member now throws `AutoMapSharpConfigurationException` at configuration/freeze/closure time instead of failing at map time; null constants remain valid for nullable value-type and reference-type members ([#76](https://github.com/mrehman29/AutoMapSharp/issues/76)).
 
 The first stable release of AutoMapSharp. This section is finalized when the release is tagged.
 

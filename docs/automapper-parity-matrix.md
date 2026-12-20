@@ -38,7 +38,7 @@ Status values:
 | Members | `Condition(...)` | `If(...)` | Supported | Overloads receive the new value and the current value. [Conditions](features/conditional-mapping-and-fallbacks.md) |
 | Members | `PreCondition(...)` | `PreCondition(...)` | Supported | Skips the resolver too |
 | Members | `NullSubstitute(...)` | `Fallback(...)` | Supported | |
-| Members | `UseValue(...)` | `UseValue(...)` | Supported | |
+| Members | `UseValue(...)` | `UseValue(...)` | Supported | AutoMapSharp rejects `UseValue(null)` on non-nullable value-type members at configuration time (fail-fast, pre-GA); see [property skipping & constant values](features/property-skipping-and-constant-values.md). |
 | Members | `ConvertUsing(IValueConverter)` | `ConvertUsing<TValueConverter>()` | Supported | [Value converters](features/value-converters.md) |
 | Members | `AddTransform(...)` | `AddTransform(...)` | Supported | [Value transformers](features/value-transformers.md) |
 | Members | `UseDestinationValue()`, `DoNotUseDestinationValue()` | Same | Supported | [Existing collection updates](features/existing-collection-updates.md) |
