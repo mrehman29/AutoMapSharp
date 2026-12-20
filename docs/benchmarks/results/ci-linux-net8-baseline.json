@@ -1,30 +1,34 @@
 {
   "schema_version": 1,
-  "captured_at_utc": "2026-12-12T10:35:00Z",
-  "git_sha": "a89a1816402f1573294897445c557672726441f5",
+  "captured_at_utc": "2026-12-20T00:28:16Z",
+  "git_sha": "ea087517c09c5c2c94b97a0cd134e57e3fe0e970",
   "environment": {
     "runner_image": "ubuntu-24.04",
     "architecture": "x64",
-    "dotnet_sdk": "8.0.x",
-    "runtime": ".NET 8.0",
+    "runner_cpu": "AMD EPYC 9V74 3.59GHz",
+    "dotnet_sdk": "8.0.34",
+    "runtime": ".NET 8.0.34",
     "benchmarkdotnet": "0.15.8",
     "job": "ShortRun",
     "filter": "*.AutoMapSharp",
-    "generated_code_enabled": true
+    "generated_code_enabled": true,
+    "capture_date": "2026-12-19",
+    "measurement_source": "GitHub Actions run 50545678575 attempt 4 (refs/pull/80/merge)",
+    "notes": "Measured on refs/pull/80/merge of head ea087517c09c5c2c94b97a0cd134e57e3fe0e970 over base 459e70d1aa6ff3479be2f7013ab1d3cdc48049a8. Cross-run variance across GitHub runner CPU models is 20-35% for identical code. This file is provenance/reference only: the CI gate compares base vs head measured on the same runner, not this committed baseline."
   },
   "unit": "ns",
   "scenarios": {
     "FlatMappingBenchmark": {
-      "mean_ns": 33.21
+      "mean_ns": 48.972
     },
     "NestedMappingBenchmark": {
-      "mean_ns": 163.44
+      "mean_ns": 258.033
     },
     "CollectionMappingBenchmark": {
-      "mean_ns": 27780.0
+      "mean_ns": 37770.0
     },
     "MapSourceBenchmark": {
-      "mean_ns": 32.8
+      "mean_ns": 54.519
     }
   }
 }

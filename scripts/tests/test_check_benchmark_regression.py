@@ -530,6 +530,265 @@ class CheckBenchmarkRegressionTests(unittest.TestCase):
             self.assertEqual(rc_bad_schema, 1)
             self.assertIn("ERROR", summary_path.read_text(encoding="utf-8"))
 
+    def test_baseline_results_dir_mode_passes_within_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = root / "base-results"
+            base_dir.mkdir()
+            write_all_reports(base_dir)  # 100 / 200 / 30000 / 50 ns
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(
+                results_dir,
+                {
+                    "FlatMappingBenchmark": "110 ns",
+                    "NestedMappingBenchmark": "220 ns",
+                    "CollectionMappingBenchmark": "33.00 \u03bcs",
+                    "MapSourceBenchmark": "55 ns",
+                },
+            )
+            summary_path = root / "summary.md"
+            step_summary_path = root / "step_summary.md"
+
+            stdout = io.StringIO()
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_summary_path)}):
+                with contextlib.redirect_stdout(stdout):
+                    rc = MOD.main(
+                        [
+                            "--baseline-results-dir",
+                            str(base_dir),
+                            "--results-dir",
+                            str(results_dir),
+                            "--threshold-percent",
+                            "15",
+                            "--summary-file",
+                            str(summary_path),
+                        ]
+                    )
+
+            self.assertEqual(rc, 0)
+            stdout_text = stdout.getvalue()
+            self.assertIn("PASS", stdout_text)
+            self.assertIn("Baseline source: base-run results directory:", stdout_text)
+            self.assertIn("FlatMappingBenchmark", stdout_text)
+            self.assertIn("MapSourceBenchmark", stdout_text)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("PASS", summary)
+            self.assertIn("Baseline source: base-run results directory:", summary)
+            self.assertIn("FlatMappingBenchmark", summary)
+            self.assertEqual(step_summary_path.read_text(encoding="utf-8"), summary)
+
+    def test_baseline_results_dir_threshold_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = root / "base-results"
+            base_dir.mkdir()
+            write_all_reports(base_dir)  # flat = 100 ns
+            results_dir = root / "results"
+            results_dir.mkdir()
+            summary_path = root / "summary.md"
+
+            # Exactly 15% passes
+            write_all_reports(results_dir, {"FlatMappingBenchmark": "115 ns"})
+            rc_pass = MOD.main(
+                [
+                    "--baseline-results-dir",
+                    str(base_dir),
+                    "--results-dir",
+                    str(results_dir),
+                    "--threshold-percent",
+                    "15",
+                    "--summary-file",
+                    str(summary_path),
+                ]
+            )
+            self.assertEqual(rc_pass, 0)
+
+            # Strictly above 15% (15.0001%) fails
+            write_all_reports(results_dir, {"FlatMappingBenchmark": "115.0001 ns"})
+            rc_fail = MOD.main(
+                [
+                    "--baseline-results-dir",
+                    str(base_dir),
+                    "--results-dir",
+                    str(results_dir),
+                    "--threshold-percent",
+                    "15",
+                    "--summary-file",
+                    str(summary_path),
+                ]
+            )
+            self.assertEqual(rc_fail, 1)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("REGRESSION", summary)
+
+    def test_baseline_results_dir_reachable_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir)
+            summary_path = root / "summary.md"
+
+            def run_base(base_arg: Path) -> tuple[int, str]:
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    rc = MOD.main(
+                        [
+                            "--baseline-results-dir",
+                            str(base_arg),
+                            "--results-dir",
+                            str(results_dir),
+                            "--threshold-percent",
+                            "15",
+                            "--summary-file",
+                            str(summary_path),
+                        ]
+                    )
+                return rc, stderr.getvalue()
+
+            # Missing directory
+            rc, stderr = run_base(root / "missing")
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR:", stderr)
+            self.assertIn("Results directory not found", stderr)
+            self.assertIn("ERROR", summary_path.read_text(encoding="utf-8"))
+
+            # Empty directory (no *-report.csv)
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+            rc, stderr = run_base(empty_dir)
+            self.assertEqual(rc, 1)
+            self.assertIn("No *-report.csv files found", stderr)
+
+            # One of the four scenarios missing
+            partial_dir = root / "partial"
+            partial_dir.mkdir()
+            write_all_reports(partial_dir)
+            (partial_dir / "AutoMapSharp.Benchmarks.MapSourceBenchmark-report.csv").unlink()
+            rc, stderr = run_base(partial_dir)
+            self.assertEqual(rc, 1)
+            self.assertIn("Missing benchmark report files", stderr)
+
+            # Unexpected report filename
+            extra_dir = root / "extra"
+            extra_dir.mkdir()
+            write_all_reports(extra_dir)
+            write_report_csv(extra_dir, "ExtraBenchmark")
+            rc, stderr = run_base(extra_dir)
+            self.assertEqual(rc, 1)
+            self.assertIn("Unexpected benchmark report file", stderr)
+
+            # File path passed instead of a directory
+            file_path = root / "file.csv"
+            file_path.write_text("not-a-dir", encoding="utf-8")
+            rc, stderr = run_base(file_path)
+            self.assertEqual(rc, 1)
+            self.assertIn("Results directory not found", stderr)
+
+            # Duplicate data rows in one base CSV
+            dup_dir = root / "dup"
+            dup_dir.mkdir()
+            write_all_reports(dup_dir)
+            write_report_csv(
+                dup_dir,
+                "FlatMappingBenchmark",
+                [("AutoMapSharp", "100 ns"), ("AutoMapSharp", "101 ns")],
+            )
+            rc, stderr = run_base(dup_dir)
+            self.assertEqual(rc, 1)
+            self.assertIn("Expected exactly 1 data row", stderr)
+
+            # Unsupported unit
+            badunit_dir = root / "badunit"
+            badunit_dir.mkdir()
+            write_all_reports(badunit_dir, {"FlatMappingBenchmark": "100 ps"})
+            rc, stderr = run_base(badunit_dir)
+            self.assertEqual(rc, 1)
+            self.assertIn("Unsupported Mean unit", stderr)
+
+    def test_baseline_source_flags_mutual_exclusivity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline_path = root / "baseline.json"
+            baseline_path.write_text(json.dumps(make_valid_baseline()), encoding="utf-8")
+            base_dir = root / "base-results"
+            base_dir.mkdir()
+            write_all_reports(base_dir)
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir)
+
+            def run(args: list[str]) -> tuple[int, str]:
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    rc = MOD.main(args)
+                return rc, stderr.getvalue()
+
+            # Both flags set
+            rc, stderr = run(
+                [
+                    "--baseline",
+                    str(baseline_path),
+                    "--baseline-results-dir",
+                    str(base_dir),
+                    "--results-dir",
+                    str(results_dir),
+                ]
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR:", stderr)
+            self.assertIn("exactly one baseline source", stderr)
+
+            # Neither flag set
+            rc, stderr = run(["--results-dir", str(results_dir)])
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR:", stderr)
+            self.assertIn("exactly one baseline source", stderr)
+
+            # --bootstrap-validate with --baseline-results-dir
+            rc, stderr = run(
+                [
+                    "--bootstrap-validate",
+                    "--baseline-results-dir",
+                    str(base_dir),
+                    "--results-dir",
+                    str(results_dir),
+                ]
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR:", stderr)
+            self.assertIn("cannot be combined", stderr)
+
+    def test_baseline_results_dir_unit_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = root / "base-results"
+            base_dir.mkdir()
+            # Collection default is "30.00 μs" (U+03BC); proves load_results reuse parses it to 30000 ns
+            write_all_reports(base_dir)
+            results_dir = root / "results"
+            results_dir.mkdir()
+            write_all_reports(results_dir)  # identical means
+            summary_path = root / "summary.md"
+
+            rc = MOD.main(
+                [
+                    "--baseline-results-dir",
+                    str(base_dir),
+                    "--results-dir",
+                    str(results_dir),
+                    "--threshold-percent",
+                    "15",
+                    "--summary-file",
+                    str(summary_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("30000.00", summary)
+            self.assertIn("+0.00%", summary)
+
 
 if __name__ == "__main__":
     unittest.main()
