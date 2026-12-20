@@ -28,7 +28,7 @@ public class DocumentationSnippetTests
     public void FeatureDocs_ContainExpectedSnippets()
     {
         IReadOnlyList<DocSnippet> snippets = MarkdownSnippetExtractor.ExtractFeatureSnippets();
-        Assert.Equal(119, snippets.Count);
+        Assert.Equal(123, snippets.Count);
         Assert.All(snippets, s => Assert.Null(s.IgnoreReason));
     }
 

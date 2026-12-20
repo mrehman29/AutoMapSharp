@@ -115,16 +115,17 @@ A member skipped by `ForAllPropertyMaps` counts as configured, so `AssertConfigu
 
 ## Null constants on value-type members
 
-Both hook routes reject `UseValue(null)` on a non-nullable value-type member at freeze time, naming the member and its
-type, exactly like calling `UseValue(null)` directly:
+Both hook routes reject `UseValue(null)` on a non-nullable value-type member at configuration time (at freeze for
+hooks, or at closure for open generic maps), naming the member and its type, exactly like calling `UseValue(null)`
+directly:
 
 ```csharp
 cfg.ForAllMaps((map, definition) =>
-    definition.ForProperty("Count", o => o.UseValue(null)));   // throws AutoMapSharpConfigurationException
+    definition.ForProperty("Id", o => o.UseValue(null)));   // throws AutoMapSharpConfigurationException
 
 cfg.ForAllPropertyMaps(
-    rule => rule.DestinationMember.Name == "Count",
-    (rule, options) => options.UseValue(null));                // throws AutoMapSharpConfigurationException
+    rule => rule.DestinationMember.Name == "Id",
+    (rule, options) => options.UseValue(null));             // throws AutoMapSharpConfigurationException
 ```
 
 A hook whose predicate matches value-type members therefore throws when the engine is built. Filter the predicate by

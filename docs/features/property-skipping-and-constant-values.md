@@ -41,18 +41,19 @@ engine.Map(updateModel, existingUser);
 
 `UseValue(null)` is only valid for nullable value-type members (`int?`, `Level?`) and reference-type members (`string`,
 `object`). Setting a `null` constant on a non-nullable value-type member (`int`, an enum, or a struct) throws
-`AutoMapSharpConfigurationException` when the configuration is frozen, naming the member and its type, instead of
-failing later at map time:
+`AutoMapSharpConfigurationException` at configuration time (or at freeze/closure for hooks and open generic maps),
+naming the member and its type, instead of failing later at map time:
 
 ```csharp
-DefineMap<Order, OrderDto>()
-    .ForProperty(d => d.Count, o => o.UseValue(null)); // throws: 'Count' is System.Int32
+DefineMap(typeof(Order), typeof(OrderDto))
+    .ForProperty("Id", o => o.UseValue(null)); // throws: "UseValue(null) is not valid for the non-nullable value-type member 'Id' (System.Int32)."
 ```
 
 For a non-nullable value type, use its default value or a nullable member instead:
 
 ```csharp
-.ForProperty(d => d.Count, o => o.UseValue(0));
+DefineMap<Order, OrderDto>()
+    .ForProperty(d => d.Id, o => o.UseValue(0));
 ```
 
 The same rule applies to `UseValue(null)` set through `ForAllMaps` / `ForAllPropertyMaps` hooks and to open generic

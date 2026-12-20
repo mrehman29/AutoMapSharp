@@ -91,6 +91,9 @@ public class ValueTypeRegressionTests
     public class Box<T> { public T Value { get; set; } = default!; }
     public class BoxDto<T> { public T Value { get; set; } = default!; }
 
+    public class StructBox<T> where T : struct { public T Value { get; set; } }
+    public class StructBoxDto<T> where T : struct { public T Value { get; set; } }
+
     public class ValueTypeModule : MappingModule
     {
         public ValueTypeModule()
@@ -332,6 +335,15 @@ public class ValueTypeRegressionTests
         }
     }
 
+    private sealed class StructBoxUseValueModule : MappingModule
+    {
+        public StructBoxUseValueModule()
+        {
+            DefineMap(typeof(StructBox<>), typeof(StructBoxDto<>))
+                .ForProperty("Value", o => o.UseValue(null));
+        }
+    }
+
     [Fact]
     public void UseValue_Null_On_Int_Member_Throws_AtConfiguration()
     {
@@ -385,6 +397,7 @@ public class ValueTypeRegressionTests
     {
         var ex = Assert.Throws<AutoMapSharpConfigurationException>(() => new LevelUseValueModule());
         Assert.Contains("Level", ex.Message);
+        Assert.Contains(typeof(Level).FullName!, ex.Message);
     }
 
     [Fact]
@@ -392,7 +405,7 @@ public class ValueTypeRegressionTests
     {
         var ex = Assert.Throws<AutoMapSharpConfigurationException>(() => new StructUseValueModule());
         Assert.Contains("Price", ex.Message);
-        Assert.Contains("Money", ex.Message);
+        Assert.Contains(typeof(Money).FullName!, ex.Message);
     }
 
     [Fact]
@@ -431,5 +444,16 @@ public class ValueTypeRegressionTests
         }).Map<Box<int>, BoxDto<int>>(new Box<int> { Value = 1 }));
         Assert.Contains("Value", ex.Message);
         Assert.Contains("System.Int32", ex.Message);
+    }
+
+    [Fact]
+    public void UseValue_Null_On_StructConstrained_OpenGeneric_Template_ThrowsAtDefinition()
+    {
+        // A `where T : struct` generic parameter is a value type, so the guard rejects it when the module is built,
+        // before any closure. The message names the open generic parameter via FullName ?? Name (plan §1).
+        var ex = Assert.Throws<AutoMapSharpConfigurationException>(() => new StructBoxUseValueModule());
+        string typeParam = typeof(StructBox<>).GetGenericArguments()[0].Name; // "T"
+        Assert.Contains("Value", ex.Message);
+        Assert.Contains($"({typeParam})", ex.Message);
     }
 }
