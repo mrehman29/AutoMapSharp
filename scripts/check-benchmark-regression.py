@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Compare BenchmarkDotNet AutoMapSharp results against a committed Linux baseline."""
+"""Compare BenchmarkDotNet AutoMapSharp results against a baseline.
+
+The baseline may be provided as a committed JSON file (``--baseline``) or as a
+directory of base-run BenchmarkDotNet ``*-report.csv`` files
+(``--baseline-results-dir``). Exactly one baseline source is required.
+"""
 
 from __future__ import annotations
 
@@ -263,6 +268,7 @@ def compare_results(
 def format_markdown_summary(
     comparisons: list[ScenarioComparison],
     threshold_percent: Decimal,
+    baseline_source: str | None = None,
 ) -> str:
     any_regressed = any(c.regressed for c in comparisons)
     overall = "REGRESSION DETECTED" if any_regressed else "PASS"
@@ -270,10 +276,12 @@ def format_markdown_summary(
         f"## Benchmark Regression Check ({overall})",
         "",
         f"Threshold: `+{threshold_percent:.2f}%`",
-        "",
-        "| Scenario | Baseline (ns) | Current (ns) | Change | Threshold | Status |",
-        "|---|---:|---:|---:|---:|---|",
     ]
+    if baseline_source is not None:
+        lines.append(f"Baseline source: {baseline_source}")
+    lines.append("")
+    lines.append("| Scenario | Baseline (ns) | Current (ns) | Change | Threshold | Status |")
+    lines.append("|---|---:|---:|---:|---:|---|")
     for item in comparisons:
         status = "REGRESSION" if item.regressed else "PASS"
         lines.append(
@@ -311,10 +319,13 @@ def format_bootstrap_stdout_report(current: dict[str, Decimal]) -> str:
 def format_stdout_report(
     comparisons: list[ScenarioComparison],
     threshold_percent: Decimal,
+    baseline_source: str | None = None,
 ) -> str:
     lines = [
         f"Benchmark regression check (threshold: +{threshold_percent:.2f}%):",
     ]
+    if baseline_source is not None:
+        lines.append(f"Baseline source: {baseline_source}")
     for item in comparisons:
         status = "REGRESSION" if item.regressed else "PASS"
         lines.append(
@@ -347,7 +358,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Check BenchmarkDotNet AutoMapSharp results for performance regressions."
     )
-    parser.add_argument("--baseline", required=True, type=Path, help="Path to baseline JSON")
+    parser.add_argument(
+        "--baseline",
+        default=None,
+        type=Path,
+        help="Path to baseline JSON (mutually exclusive with --baseline-results-dir)",
+    )
+    parser.add_argument(
+        "--baseline-results-dir",
+        default=None,
+        type=Path,
+        help="Directory containing base-run BDN *-report.csv files (mutually exclusive with --baseline)",
+    )
     parser.add_argument(
         "--results-dir", required=True, type=Path, help="Directory containing BDN *-report.csv files"
     )
@@ -376,6 +398,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
+        if (args.baseline is None) == (args.baseline_results_dir is None):
+            raise BenchmarkRegressionError(
+                "Provide exactly one baseline source: --baseline (JSON) or --baseline-results-dir (CSV directory)"
+            )
+        if args.bootstrap_validate and args.baseline_results_dir is not None:
+            raise BenchmarkRegressionError(
+                "--bootstrap-validate validates a --baseline JSON schema; it cannot be combined with --baseline-results-dir"
+            )
+
         try:
             threshold = Decimal(str(args.threshold_percent))
         except InvalidOperation as exc:
@@ -387,7 +418,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"--threshold-percent must be finite and non-negative, got {args.threshold_percent!r}"
             )
 
-        baseline = load_baseline(args.baseline)
+        if args.baseline is not None:
+            baseline = load_baseline(args.baseline)
+            baseline_source = f"committed baseline JSON: {args.baseline}"
+        else:
+            baseline = load_results(args.baseline_results_dir)
+            baseline_source = f"base-run results directory: {args.baseline_results_dir}"
+
         current = load_results(args.results_dir)
         if args.bootstrap_validate:
             print(format_bootstrap_stdout_report(current))
@@ -415,8 +452,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: Failed to write failure summary: {write_exc}", file=sys.stderr)
         return 1
 
-    print(format_stdout_report(comparisons, threshold))
-    markdown = format_markdown_summary(comparisons, threshold)
+    print(format_stdout_report(comparisons, threshold, baseline_source))
+    markdown = format_markdown_summary(comparisons, threshold, baseline_source)
     _write_summaries(
         markdown,
         args.summary_file,

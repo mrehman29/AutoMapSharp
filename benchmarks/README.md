@@ -46,27 +46,50 @@ Raw results are committed under `docs/benchmarks/results/`, one folder per run, 
 
 ## CI Regression Gate
 
-Pull requests to `main` run `.github/workflows/benchmark-regression.yml` (`Benchmark regression (Ubuntu, net8.0)`), which executes only the `AutoMapSharp` benchmark methods (`--filter '*.AutoMapSharp'`, `ShortRun`, `net8.0`, generated code enabled) on `ubuntu-24.04` x64 and compares their mean execution times against the base commit's `docs/benchmarks/results/ci-linux-net8-baseline.json`. The gate fails if any scenario regresses by strictly more than `15%`.
+Pull requests to `main` run `.github/workflows/benchmark-regression.yml` (`Benchmark regression (Ubuntu, net8.0)`), which executes only the `AutoMapSharp` benchmark methods (`--filter '*.AutoMapSharp'`, `ShortRun`, `net8.0`, generated code enabled). On the same `ubuntu-24.04` runner in the same job, it builds and runs the benchmark project twice — once at the PR base commit (`BASE_SHA`, checked out into a detached worktree) and once at the PR head — with identical measurement arguments (only the `--artifacts` output path differs), then compares the per-scenario mean execution times. The gate fails if any scenario regresses by strictly more than `15%` (exactly `15%` passes). The base commit runs first, then the head.
 
-To run the same benchmark filter and regression check locally:
+To reproduce the same base-vs-head comparison locally (requires the .NET 8 SDK; rerunnable — the cleanup guards make a second run work):
 
 ```sh
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+git fetch origin main
+BASE_SHA="$(git rev-parse origin/main)"
+BASE_DIR="${TMPDIR:-/tmp}/automapsharp-bench-base-src"
+
+# Rerunnable cleanup guards (worktree registrations live in .git/worktrees/, so these
+# work from the repo root regardless of where BASE_DIR is).
+git worktree prune
+git worktree remove --force "$BASE_DIR" >/dev/null 2>&1 || true
+rm -rf "$BASE_DIR" "$REPO_ROOT/artifacts/benchmarks" "$REPO_ROOT/artifacts/benchmarks-base"
+git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+
+# Base measurement: CWD inside $BASE_DIR so BenchmarkDotNet's project scan
+# (current directory + subfolders) sees only the base benchmark project.
+cd "$BASE_DIR"
 dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
 dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
-rm -rf artifacts/benchmarks
+dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
+  --run --job short --filter '*.AutoMapSharp' --artifacts "$REPO_ROOT/artifacts/benchmarks-base"
+
+# Head measurement + comparison from the repo root (the scan sees only the head project).
+cd "$REPO_ROOT"
+dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
+dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
 dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
   --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks
+
 python3 scripts/check-benchmark-regression.py \
-  --baseline docs/benchmarks/results/ci-linux-net8-baseline.json \
+  --baseline-results-dir artifacts/benchmarks-base/results \
   --results-dir artifacts/benchmarks/results \
   --threshold-percent 15 \
   --summary-file artifacts/benchmark-regression-summary.md
 ```
 
-Note that `docs/benchmarks/results/ci-linux-net8-baseline.json` is calibrated for `ubuntu-24.04` x64 and should not be compared directly against Apple Silicon / macOS runs.
+The base worktree dir now lives **outside the repo** on purpose — BenchmarkDotNet scans the CWD and its subfolders for the benchmark project file, and two matching `AutoMapSharp.Benchmarks.csproj` files under one tree break both runs; the `artifacts/` output dirs remain gitignored.
 
 ### Baseline Provenance and Refresh
 
 - **Baseline file:** `docs/benchmarks/results/ci-linux-net8-baseline.json` (schema v1, `ns` units)
-- **Provenance:** Captured from `ubuntu-24.04` x64 CI runs (`net8.0`, Release, generated code enabled, BenchmarkDotNet `0.15.8`, `ShortRun`, `--filter '*.AutoMapSharp'`).
-- **Refresh procedure:** Because the workflow materializes `ci-linux-net8-baseline.json` from the PR's base commit (`BASE_SHA`), PRs cannot self-approve a new baseline. To refresh the baseline after an intentional performance change or runner drift, update `docs/benchmarks/results/ci-linux-net8-baseline.json` in a dedicated reviewed PR using measurements from the `ubuntu-24.04` CI artifact.
+- **Role:** Provenance/reference only. The CI gate no longer compares against this file — it measures the base and head commits on the same runner and compares them directly. The committed baseline exists so local `--baseline` runs and the `test_load_committed_baseline` test have an honest, reviewable reference.
+- **Provenance:** Captured from a real `ubuntu-24.04` x64 CI run (`net8.0`, Release, generated code enabled, BenchmarkDotNet `0.15.8`, `ShortRun`, `--filter '*.AutoMapSharp'`). The top-level `git_sha` records the exact 40-hex head commit whose code produced the numbers; the `environment` object records the runner image/CPU, resolved .NET version, and merge-ref provenance. macOS / Apple Silicon / Arm64 runs are not comparable to these numbers.
+- **Refresh procedure:** To refresh the baseline after an intentional performance change or runner drift, update `docs/benchmarks/results/ci-linux-net8-baseline.json` in a dedicated reviewed PR using measurements from the `ubuntu-24.04` CI artifacts (e.g., the `artifacts/benchmarks-base` artifact uploaded by the gate), and set the top-level `git_sha` to the exact head commit whose code produced the numbers.

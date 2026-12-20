@@ -92,6 +92,37 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Run base-commit benchmarks (same runner)
+        if: steps.changes.outputs.run == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha_re='^[0-9a-fA-F]{40}$'
+          if [[ ! "$BASE_SHA" =~ $sha_re ]]; then
+            echo "Invalid BASE_SHA: $BASE_SHA" >&2
+            exit 1
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$BASE_SHA"
+          fi
+          git cat-file -e "${BASE_SHA}^{commit}"
+
+          BASE_DIR="${RUNNER_TEMP:?}/automapsharp-base-src"
+          # Rerunnable cleanup guards: registrations live in .git/worktrees/, so these work
+          # from the repo root regardless of where BASE_DIR is.
+          git worktree prune
+          git worktree remove --force "$BASE_DIR" >/dev/null 2>&1 || true
+          rm -rf "$BASE_DIR" "$GITHUB_WORKSPACE/artifacts/benchmarks" "$GITHUB_WORKSPACE/artifacts/benchmarks-base"
+          git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+
+          cd "$BASE_DIR"
+          dotnet restore benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj
+          dotnet build benchmarks/AutoMapSharp.Benchmarks/AutoMapSharp.Benchmarks.csproj -c Release -f net8.0 --no-restore
+          dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
+            --run --job short --filter '*.AutoMapSharp' --artifacts "$GITHUB_WORKSPACE/artifacts/benchmarks-base"
+
       - name: Restore and build benchmarks (Release, net8.0)
         if: steps.changes.outputs.run == 'true'
         shell: bash
@@ -109,48 +140,16 @@ jobs:
           dotnet run -c Release -f net8.0 --no-build --project benchmarks/AutoMapSharp.Benchmarks -- \
             --run --job short --filter '*.AutoMapSharp' --artifacts artifacts/benchmarks
 
-      - name: Materialize base-commit baseline
-        id: baseline
+      - name: Compare against base (>15% regression gate)
         if: steps.changes.outputs.run == 'true'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          sha_re='^[0-9a-fA-F]{40}$'
-          if [[ ! "$BASE_SHA" =~ $sha_re ]]; then
-            echo "Invalid BASE_SHA: $BASE_SHA" >&2
-            exit 1
-          fi
-          mkdir -p artifacts
-          if git cat-file -e "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" 2>/dev/null; then
-            git show "${BASE_SHA}:docs/benchmarks/results/ci-linux-net8-baseline.json" > artifacts/base-baseline.json
-            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::docs/benchmarks/results/ci-linux-net8-baseline.json not found on base commit ${BASE_SHA}; running initial bootstrap validation."
-            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Compare against baseline (>15% regression gate)
-        if: steps.changes.outputs.run == 'true'
-        env:
-          BOOTSTRAP: ${{ steps.baseline.outputs.bootstrap }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$BOOTSTRAP" == "true" ]]; then
-            python3 scripts/check-benchmark-regression.py \
-              --baseline docs/benchmarks/results/ci-linux-net8-baseline.json \
-              --results-dir artifacts/benchmarks/results \
-              --summary-file artifacts/benchmark-regression-summary.md \
-              --bootstrap-validate
-          else
-            python3 scripts/check-benchmark-regression.py \
-              --baseline artifacts/base-baseline.json \
-              --results-dir artifacts/benchmarks/results \
-              --threshold-percent 15 \
-              --summary-file artifacts/benchmark-regression-summary.md
-          fi
+          python3 scripts/check-benchmark-regression.py \
+            --baseline-results-dir artifacts/benchmarks-base/results \
+            --results-dir artifacts/benchmarks/results \
+            --threshold-percent 15 \
+            --summary-file artifacts/benchmark-regression-summary.md
 
       - name: Upload benchmark artifacts
         if: always() && steps.changes.outputs.run == 'true'
@@ -159,6 +158,7 @@ jobs:
           name: benchmark-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             artifacts/benchmarks
+            artifacts/benchmarks-base
             artifacts/benchmark-regression-summary.md
           retention-days: 14
           if-no-files-found: warn
