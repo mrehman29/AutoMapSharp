@@ -10,6 +10,11 @@ AutoMapSharp.Configuration.ICtorParamOptions<TSource>
 AutoMapSharp.Configuration.ICtorParamOptions<TSource>.MapSource<TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.ICtorParamOptions<TSource>!
 AutoMapSharp.Configuration.ICtorParamOptions<TSource>.UseValue(object? value) -> AutoMapSharp.Configuration.ICtorParamOptions<TSource>!
 AutoMapSharp.Configuration.IMappingDefinition
+AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.AfterMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.AllowNullCollections(bool allow = true) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!, AutoMapSharp.ResolutionContext!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
+AutoMapSharp.Configuration.IMappingDefinition.BeforeMap(System.Action<object!, object!>! callback) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.ConvertUsing(System.Type! converterType) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.ForProperty(string! destinationMember, System.Action<AutoMapSharp.Configuration.IMemberOptions!>! options) -> AutoMapSharp.Configuration.IMappingDefinition!
 AutoMapSharp.Configuration.IMappingDefinition.Include(System.Type! derivedSource, System.Type! derivedDestination) -> AutoMapSharp.Configuration.IMappingDefinition!
@@ -40,19 +45,30 @@ AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.ForSourceMe
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.Include<TDerivedSource, TDerivedDestination>() -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeAllDerived() -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeBase<TBaseSource, TBaseDestination>() -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
+AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.IncludeMembers(params System.Linq.Expressions.Expression<System.Func<TSource, object?>!>![]! memberExpressions) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.MaxDepth(int depth) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.PreserveReferences(bool preserve = true) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.ReverseMap() -> AutoMapSharp.Configuration.IMappingDefinition<TDestination, TSource>!
 AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>.ValidateMembers(AutoMapSharp.Configuration.MemberList memberList) -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.Configuration.IMemberOptions
+AutoMapSharp.Configuration.IMemberOptions.DoNotUseDestinationValue() -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.Fallback(object? fallbackValue) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, object?, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.If(System.Func<object!, object!, object?, object?, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IMemberOptions.MapSource(string! sourceMemberName) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.PreCondition(System.Func<object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.PreCondition(System.Func<object!, object!, bool>! condition) -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IMemberOptions.Skip() -> AutoMapSharp.Configuration.IMemberOptions!
+AutoMapSharp.Configuration.IMemberOptions.UseDestinationValue() -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IMemberOptions.UseValue(object? value) -> AutoMapSharp.Configuration.IMemberOptions!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.Fallback(TMember fallbackValue) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.If(System.Func<TSource, TDestination, bool>! condition) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.If(System.Func<TSource, bool>! condition) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.MapSource<TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.MapWith<TResolver, TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.Skip() -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>.UseValue(TMember value) -> AutoMapSharp.Configuration.IPathMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>
@@ -68,9 +84,11 @@ AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMembe
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.If(System.Func<TSource, bool>! condition) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.MapSource<TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.MapWith(System.Type! resolverType) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.MapWith<TResolver, TSourceMember>(System.Linq.Expressions.Expression<System.Func<TSource, TSourceMember>!>! sourceMember) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.MapWith<TResolver>() -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.PreCondition(System.Func<TSource, TDestination, bool>! condition) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.PreCondition(System.Func<TSource, bool>! condition) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
+AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.SetMappingOrder(int mappingOrder) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.Skip() -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.UseDestinationValue() -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
 AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>.UseValue(TMember value) -> AutoMapSharp.Configuration.IPropertyMappingOptions<TSource, TDestination, TMember>!
@@ -94,6 +112,7 @@ AutoMapSharp.Configuration.PropertyRule.FallbackValue.get -> object?
 AutoMapSharp.Configuration.PropertyRule.HasConstantValue.get -> bool
 AutoMapSharp.Configuration.PropertyRule.HasFallbackValue.get -> bool
 AutoMapSharp.Configuration.PropertyRule.IsIgnored.get -> bool
+AutoMapSharp.Configuration.PropertyRule.MappingOrder.get -> int
 AutoMapSharp.Configuration.PropertyRule.PropertyRule(System.Reflection.MemberInfo! destinationMember) -> void
 AutoMapSharp.Configuration.PropertyRule.SourceExpression.get -> System.Linq.Expressions.LambdaExpression?
 AutoMapSharp.Configuration.PropertyRule.SourceMemberName.get -> string?
@@ -117,6 +136,7 @@ AutoMapSharp.Configuration.TypeMappingDescriptor.IncludeAllDerivedTypes.get -> b
 AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedBaseType.get -> (System.Type! BaseSource, System.Type! BaseDestination)?
 AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedBaseTypes.get -> System.Collections.Generic.IReadOnlyList<(System.Type! BaseSource, System.Type! BaseDestination)>!
 AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedDerivedTypes.get -> System.Collections.Generic.IReadOnlyList<(System.Type! DerivedSource, System.Type! DerivedDestination)>!
+AutoMapSharp.Configuration.TypeMappingDescriptor.IncludedMembers.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Reflection.MemberInfo!>!>!
 AutoMapSharp.Configuration.TypeMappingDescriptor.IsReverseMap.get -> bool
 AutoMapSharp.Configuration.TypeMappingDescriptor.MaxDepth.get -> int?
 AutoMapSharp.Configuration.TypeMappingDescriptor.MemberListToValidate.get -> AutoMapSharp.Configuration.MemberList
@@ -216,6 +236,8 @@ AutoMapSharp.IMappingConfigurationBuilder.AllowNullCollections.set -> void
 AutoMapSharp.IMappingConfigurationBuilder.DefineMap<TSource, TDestination>() -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.IMappingConfigurationBuilder.DestinationNamingConvention.get -> AutoMapSharp.Conventions.INamingConvention!
 AutoMapSharp.IMappingConfigurationBuilder.DestinationNamingConvention.set -> void
+AutoMapSharp.IMappingConfigurationBuilder.ForAllMaps(System.Action<AutoMapSharp.Configuration.TypeMappingDescriptor!, AutoMapSharp.Configuration.IMappingDefinition!>! configuration) -> AutoMapSharp.IMappingConfigurationBuilder!
+AutoMapSharp.IMappingConfigurationBuilder.ForAllPropertyMaps(System.Func<AutoMapSharp.Configuration.PropertyRule!, bool>! condition, System.Action<AutoMapSharp.Configuration.PropertyRule!, AutoMapSharp.Configuration.IMemberOptions!>! configuration) -> AutoMapSharp.IMappingConfigurationBuilder!
 AutoMapSharp.IMappingConfigurationBuilder.RecognizePrefixes(params string![]! prefixes) -> AutoMapSharp.IMappingConfigurationBuilder!
 AutoMapSharp.IMappingConfigurationBuilder.RecognizeSuffixes(params string![]! suffixes) -> AutoMapSharp.IMappingConfigurationBuilder!
 AutoMapSharp.IMappingConfigurationBuilder.SourceNamingConvention.get -> AutoMapSharp.Conventions.INamingConvention!
@@ -226,6 +248,8 @@ AutoMapSharp.IMappingOperationOptions.Items.get -> System.Collections.Generic.ID
 AutoMapSharp.IMappingOperationOptions<TSource, TDestination>
 AutoMapSharp.IMappingOperationOptions<TSource, TDestination>.AfterMap(System.Action<TSource, TDestination>! callback) -> AutoMapSharp.IMappingOperationOptions<TSource, TDestination>!
 AutoMapSharp.IMappingOperationOptions<TSource, TDestination>.BeforeMap(System.Action<TSource, TDestination>! callback) -> AutoMapSharp.IMappingOperationOptions<TSource, TDestination>!
+AutoMapSharp.IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>
+AutoMapSharp.IMemberValueResolver<TSource, TDestination, TSourceMember, TDestMember>.Resolve(TSource source, TDestination destination, TSourceMember sourceMember, TDestMember destMember, AutoMapSharp.ResolutionContext! context) -> TDestMember
 AutoMapSharp.IPropertyResolver<TSource, TDestination, TDestMember>
 AutoMapSharp.IPropertyResolver<TSource, TDestination, TDestMember>.Resolve(TSource source, TDestination destination, AutoMapSharp.ResolutionContext! context) -> TDestMember
 AutoMapSharp.ITypeConverter<TSource, TDestination>
@@ -273,6 +297,8 @@ AutoMapSharp.MappingModule.DefineMap(System.Type! sourceType, System.Type! desti
 AutoMapSharp.MappingModule.DefineMap<TSource, TDestination>() -> AutoMapSharp.Configuration.IMappingDefinition<TSource, TDestination>!
 AutoMapSharp.MappingModule.DestinationNamingConvention.get -> AutoMapSharp.Conventions.INamingConvention!
 AutoMapSharp.MappingModule.DestinationNamingConvention.set -> void
+AutoMapSharp.MappingModule.ForAllMaps(System.Action<AutoMapSharp.Configuration.TypeMappingDescriptor!, AutoMapSharp.Configuration.IMappingDefinition!>! configuration) -> void
+AutoMapSharp.MappingModule.ForAllPropertyMaps(System.Func<AutoMapSharp.Configuration.PropertyRule!, bool>! condition, System.Action<AutoMapSharp.Configuration.PropertyRule!, AutoMapSharp.Configuration.IMemberOptions!>! configuration) -> void
 AutoMapSharp.MappingModule.IncludeSourceExtensionMethods(System.Type! type) -> void
 AutoMapSharp.MappingModule.MappingModule() -> void
 AutoMapSharp.MappingModule.RecognizeDestinationPrefixes(params string![]! prefixes) -> void

@@ -40,7 +40,7 @@ Instead of an API-only project, this web application provides **side-by-side vis
 | **SQL Query Inspector** | `/Projections/SqlInspector` | Side-by-side SQL generation comparisons between in-memory and database projections. |
 | **Parameterized Projections** | `/Projections/Filtered` | Passing runtime parameters into SQL queries with plan caching. |
 | **Explicit Expansion** | `/Projections/ExplicitExpansion` | Dynamically toggling relation `JOIN` clauses in generated SQL. |
-| **Roslyn Analyzers** | `/Migration/Analyzers` | Compile-time diagnostic documentation for `AMS001`, `AMS002`, `AMS003`. |
+| **Roslyn Analyzers** | `/Migration/Analyzers` | Compile-time diagnostic documentation for `AMS001`, `AMS002`, `AMS003`, `AMS004`. |
 | **One-Click Code Fixes** | `/Migration/CodeFixes` | Interactive before/after lightbulb code fix demonstrations. |
 | **AutoMapper Scanner** | `/Migration/AutoMapperScanner` | Real-time code scanner highlighting legacy AutoMapper syntax. |
 | **Migration Workbench** | `/Migration/Playground` | Interactive side-by-side AutoMapper to AutoMapSharp translation workbench. |

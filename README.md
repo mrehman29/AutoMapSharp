@@ -140,7 +140,7 @@ automapsharp-migrate ./src --dry-run
 * [EF Core Expression Tree Translation](docs/features/efcore-expression-trees.md)
 * [Parameterized Database Projections](docs/features/parameterized-projections.md)
 * [Explicit Expansion for Navigation Properties](docs/features/explicit-expansion.md)
-* [Roslyn Analyzers & Compile-Time Diagnostics (`AMS001` - `AMS003`)](docs/features/roslyn-analyzers-and-diagnostics.md)
+* [Roslyn Analyzers & Compile-Time Diagnostics (`AMS001` - `AMS004`)](docs/features/roslyn-analyzers-and-diagnostics.md)
 * [First-Party Roslyn IDE Code Fix Providers](docs/features/ide-code-fixes.md)
 * [Installing and Configuring the Migration Analyzer](docs/migration/analyzer-setup.md)
 * [Complete AutoMapper to AutoMapSharp Migration Guide](MIGRATION_GUIDE.md)
@@ -162,6 +162,7 @@ automapsharp-migrate ./src --dry-run
 * [Release & Target Framework Matrix](docs/deployment/release-matrix.md)
 * [Publishing to NuGet](docs/deployment/publishing-to-nuget.md)
 * [Changelog](CHANGELOG.md)
+* [Release notes for 1.0.0](docs/release-notes/v1.0.0.md)
 * [Release notes for 1.0.0-preview.1](docs/release-notes/v1.0.0-preview.1.md)
 
 ---
