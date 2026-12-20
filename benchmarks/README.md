@@ -46,12 +46,13 @@ Raw results are committed under `docs/benchmarks/results/`, one folder per run, 
 
 ## CI Regression Gate
 
-Pull requests to `main` run `.github/workflows/benchmark-regression.yml` (`Benchmark regression (Ubuntu, net8.0)`), which executes only the `AutoMapSharp` benchmark methods (`--filter '*.AutoMapSharp'`, `ShortRun`, `net8.0`, generated code enabled). On the same `ubuntu-24.04` runner in the same job, it builds and runs the benchmark project twice — once at the PR base commit (`BASE_SHA`, checked out into a detached worktree) and once at the PR head — with byte-identical arguments, then compares the per-scenario mean execution times. The gate fails if any scenario regresses by strictly more than `15%` (exactly `15%` passes). The base commit runs first, then the head.
+Pull requests to `main` run `.github/workflows/benchmark-regression.yml` (`Benchmark regression (Ubuntu, net8.0)`), which executes only the `AutoMapSharp` benchmark methods (`--filter '*.AutoMapSharp'`, `ShortRun`, `net8.0`, generated code enabled). On the same `ubuntu-24.04` runner in the same job, it builds and runs the benchmark project twice — once at the PR base commit (`BASE_SHA`, checked out into a detached worktree) and once at the PR head — with identical measurement arguments (only the `--artifacts` output path differs), then compares the per-scenario mean execution times. The gate fails if any scenario regresses by strictly more than `15%` (exactly `15%` passes). The base commit runs first, then the head.
 
 To reproduce the same base-vs-head comparison locally (requires the .NET 8 SDK; rerunnable — the cleanup guards make a second run work):
 
 ```sh
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+git fetch origin main
 BASE_SHA="$(git rev-parse origin/main)"
 BASE_DIR="${TMPDIR:-/tmp}/automapsharp-bench-base-src"
 
