@@ -56,12 +56,23 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
         var moduleClass = invocation.FirstAncestorOrSelf<ClassDeclarationSyntax>();
         if (moduleClass != null)
         {
-            // IncludeBase calls in fluent (execution) order; a later base map's rule replaces an earlier base map's
-            // rule wholesale per name (FrozenConfiguration.cs:252-263).
-            var includeBases = chainedCalls
+            // IncludeBase calls in fluent (execution) order; runtime keeps each base pair once at its first
+            // occurrence (MappingDefinition.cs:353-360), and a later base map's rule replaces an earlier base
+            // map's rule wholesale per name (FrozenConfiguration.cs:252-263).
+            var includeBases = new List<ChainedCall>();
+            var orderedIncludes = chainedCalls
                 .Where(c => c.MethodName == "IncludeBase" && c.BaseSourceType != null && c.BaseDestinationType != null)
-                .Reverse()
-                .ToList();
+                .Reverse();
+            foreach (var include in orderedIncludes)
+            {
+                if (includeBases.Any(existing =>
+                        SymbolEqualityComparer.Default.Equals(existing.BaseSourceType, include.BaseSourceType) &&
+                        SymbolEqualityComparer.Default.Equals(existing.BaseDestinationType, include.BaseDestinationType)))
+                {
+                    continue;
+                }
+                includeBases.Add(include);
+            }
             for (int baseOrder = 0; baseOrder < includeBases.Count; baseOrder++)
             {
                 var include = includeBases[baseOrder];
@@ -1076,6 +1087,31 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
 
     private static void ApplyOptionChain(ChainedCall call, ExpressionSyntax expression, string? parameterName, SemanticModel model)
     {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
+        if (expression is AssignmentExpressionSyntax assignment &&
+            assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
+        {
+            ApplyOptionChain(call, assignment.Right, parameterName, model);
+            return;
+        }
+
+        if (expression is ConditionalExpressionSyntax conditional)
+        {
+            if (model.SyntaxTree == conditional.Condition.SyntaxTree)
+            {
+                var condition = model.GetConstantValue(conditional.Condition);
+                if (condition.HasValue && condition.Value is bool branch)
+                {
+                    ApplyOptionChain(call, branch ? conditional.WhenTrue : conditional.WhenFalse, parameterName, model);
+                }
+            }
+            return;
+        }
+
         var invocations = GetOptionChainCalls(expression, parameterName);
         if (invocations.Count == 0) return;
 
@@ -1189,21 +1225,50 @@ public class MappingConfigurationAnalyzer : DiagnosticAnalyzer
             return type != null && type.TypeKind != TypeKind.Error ? type : null;
         }
 
-        // Resolve a simple local alias such as `var resolverType = typeof(MemberResolver);`.
+        // Resolve a simple unmodified local alias such as `var resolverType = typeof(MemberResolver);`.
+        // A later write (or an unprovable scope) leaves the type unresolved so the conservative path applies.
         if (model.SyntaxTree == expression.SyntaxTree &&
             model.GetSymbolInfo(expression).Symbol is ILocalSymbol local)
         {
             foreach (var reference in local.DeclaringSyntaxReferences)
             {
                 if (reference.SyntaxTree == model.SyntaxTree &&
-                    reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } initializer })
+                    reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } initializer } declarator)
                 {
+                    if (HasWriteToLocal(local, declarator, model)) return null;
                     return ResolveResolverType(initializer.Value, model, depth + 1);
                 }
             }
         }
 
         return null;
+    }
+
+    private static bool HasWriteToLocal(ILocalSymbol local, SyntaxNode declaration, SemanticModel model)
+    {
+        var scope = declaration.FirstAncestorOrSelf<BlockSyntax>();
+        if (scope == null) return true;
+
+        foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+            if (assignment.SyntaxTree == model.SyntaxTree &&
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(assignment.Left).Symbol, local))
+            {
+                return true;
+            }
+        }
+
+        foreach (var argument in scope.DescendantNodes().OfType<ArgumentSyntax>())
+        {
+            if (!argument.RefKindKeyword.IsKind(SyntaxKind.None) &&
+                argument.SyntaxTree == model.SyntaxTree &&
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? ExtractPropertyName(ExpressionSyntax expression)
